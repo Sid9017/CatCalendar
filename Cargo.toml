@@ -1,0 +1,10 @@
+[package]
+name = "yi-preview"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[target.'cfg(target_os = "macos")'.dependencies]
+gilrs = "0.11"
+tao = "0.34"
+wry = { version = "0.53", default-features = false, features = ["protocol"] }
