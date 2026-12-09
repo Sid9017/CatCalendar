@@ -190,7 +190,8 @@ function centerOf(el) { const a = APP.getBoundingClientRect(), b = el.getBoundin
   return [((b.left + b.width / 2) - a.left) / sc / 640, ((b.top + b.height / 2) - a.top) / sc / 480]; }
 function press(b) {
   if (busy || !cur) return;
-  if (b === 'b' && cur.id === 'home') return window.ipc?.postMessage('close');
+  if (b === 'b' && cur.id === 'welcome') return window.ipc?.postMessage('close');
+  if (b === 'b' && cur.id === 'home') return go('welcome');
   cur.key && cur.key(b);
 }
 
@@ -687,4 +688,27 @@ window.addEventListener('resize', fit);
 fit();
 APP.style.backgroundImage = `url(${makePaper()})`;
 APP.style.backgroundSize = '640px 480px';
-go('home');
+// Play pre-rendered paintings: no real-time interpolation on the handheld.
+// Change reels only between visits, behind the paper transition.
+const welcome = mkScreen('welcome', {
+  visits: 0,
+  render() {
+    this.el.innerHTML = `<button class="visit-cat" aria-label="入座，打开老黄历"><video muted playsinline loop poster="media/cat-idle.jpg"></video></button>`;
+    this.el.firstElementChild.onclick = () => press('a');
+    this.video = this.el.querySelector('video');
+    this.video.muted = true;
+    this.video.src = this.visits++ % 2 ? 'media/cat-lick.mp4' : 'media/cat-idle.mp4';
+  },
+  enter() { this.active = true; this.sync(); },
+  leave() { this.active = false; this.video.pause(); },
+  sync() {
+    if (!this.video) return;
+    if (!this.active || document.hidden || reduceCatMotion.matches) this.video.pause();
+    else this.video.play().catch(() => {}); // Poster and entry stay usable if playback is blocked.
+  },
+  key(b) { if (b === 'a') go('home', [.5, .82]); },
+});
+const reduceCatMotion = matchMedia('(prefers-reduced-motion: reduce)');
+reduceCatMotion.addEventListener('change', () => welcome.sync());
+document.addEventListener('visibilitychange', () => welcome.sync());
+go('welcome');
