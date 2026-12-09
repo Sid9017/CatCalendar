@@ -1,11 +1,13 @@
 # Yi 设计交接
 
-**先看当前首页。** [待机、发呆、打盹、哈欠](../ui/media/cat-idle.mp4) 与[已认可的舔爪样片](../ui/media/cat-lick.mp4)就是预览应用离线播放的文件。白底、长毛橘猫、细金属圆框、短粗白爪和青布桌不随玩法重画。额顶没有发髻、毛团或额外装饰。
+**先看当前首页与「喵历」整体方案。** [舒缓待机、打盹、哈欠](../ui/media/cat-idle.mp4) 与[已认可的舔爪样片](../ui/media/cat-lick.mp4)就是预览应用离线播放的文件；[喵历 R36S 整体玩法与全场景交互原型](miaoli/preview.html)汇总了顶部双卷轴（L2 星空羊皮纸公历 / R2 红纸梨花老黄历）、L1/R1 扔道具换装与正面→俯视桌面镜头转场的完整设计稿。白底、长毛橘猫、细金属圆框、短粗白爪和青布桌不随玩法重画。额顶没有发髻、毛团或额外装饰。
 
 | 想改什么 | 从哪里开始 |
 | --- | --- |
-| 猫的形象、姿势和用色 | [六姿势基准图](studies/sheet-poses.jpg)、[舔爪原画](../scripts/cat-art/poses/lick-sheet.jpg)。`scripts/cat-art/poses/key0.png` 到 `key5.png` 是六张独立对齐原画。 |
-| 首页动作的节奏、眨眼、低头和嘴型 | [生成脚本](../scripts/cat-art/render.py)。待机使用舔爪首张的同一只猫；睡眼取自 `key3.png`，哈欠取正面口鼻原画 `yawn-muzzle.png`。不要混用侧斜嘴腔和正面胡须垫。 |
+| 「喵历」整体玩法、双卷轴与俯视桌面 | [喵历 R36S 交互原型与场景画廊](miaoli/preview.html)、[全套场景图与卷轴动画](miaoli/assets/)、[猫拉卷轴渲染脚本](../scripts/cat-art/render_scrolls.py)。 |
+| L1/R1 道具切换（命盘 / 水晶球 / 塔罗） | [24 格/套道具渲染脚本](../scripts/cat-art/render_props.py)，源文件 `scripts/cat-art/poses/prop-{compass,orb,tarot}-{toss,fetch}-sheet.jpg`。 |
+| 猫的形象、姿势和用色 | [六姿势基准图](studies/sheet-poses.jpg)、[舔爪原画](../scripts/cat-art/poses/lick-sheet.jpg)、[打盹 12 格](../scripts/cat-art/poses/doze-sheet.jpg)、[哈欠 12 格](../scripts/cat-art/poses/yawn-sheet.jpg)。 |
+| 首页动作的节奏、眨眼、打盹和哈欠 | [生成脚本](../scripts/cat-art/render.py)。已移除歪头动作与分体眼皮/口鼻贴片，全部使用整体绘制的 12 格序列并经平滑双向 DIS 光流连续插帧（25.83s 舒缓循环）。 |
 | 六种玩法的镜头顺序、器物、按键及返回 | [可直接打开的离线分镜](storyboard/猫先生分镜样片.html)、[五板可编辑 SVG](storyboard/export)、[生成器与 HTML 源稿](storyboard/src)。**这些是交互草案，不是当前人物定稿，也不是六种算法均已实现。** |
 | 幡、铃铛、水晶球怎样辨认与换位 | [持物与换物的色稿](studies/sheet-C.png)：中式四法共用幡，星盘用铃，塔罗用球。换物由毛爪完成；桌角道具不替代桌心的操作器物。 |
 | 排盘的输入、可复算样例和例外 | [中式四盘](rules/east.md)、[星盘与塔罗](rules/west.md)。核对的是传统排盘规则和交互，不是预测效力。 |
@@ -13,11 +15,13 @@
 
 ## 重出待机片段
 
-在仓库根运行。需要 Python、NumPy、OpenCV、FFmpeg；这些只用于制作，不是应用的运行时依赖。`render.py` 的 `movie()` 列出各段长度，以 48 帧/秒计。其余动作共 670 帧，约 14 秒；舔爪独立成片，没有重新编码。
+在仓库根运行。需要 Python、NumPy、OpenCV、FFmpeg；这些只用于制作，不是应用的运行时依赖。`render.py` 的 `SEGMENTS` 列出各段长度，以 48 帧/秒计。舒缓待机循环共 1240 帧，约 25.8 秒；舔爪独立成片，没有重新编码。道具切换与卷轴拉下动效分别由 `render_props.py` 与 `render_scrolls.py` 生成。
 
 ```sh
 python3 scripts/cat-art/render.py ui/media/cat-idle.mp4
 python3 scripts/cat-art/check.py ui/media/cat-idle.mp4
+python3 scripts/cat-art/render_props.py ui/media
+python3 scripts/cat-art/render_scrolls.py design/miaoli/assets
 ffmpeg -y -i ui/media/cat-idle.mp4 -frames:v 1 -q:v 2 ui/media/cat-idle.jpg
 ```
 
