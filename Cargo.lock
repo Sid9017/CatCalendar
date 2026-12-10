@@ -111,6 +111,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "cat-calendar-preview"
+version = "0.1.0"
+dependencies = [
+ "gilrs",
+ "tao",
+ "wry",
+]
+
+[[package]]
 name = "cc"
 version = "1.13.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2741,15 +2750,6 @@ dependencies = [
  "libc",
  "once_cell",
  "pkg-config",
-]
-
-[[package]]
-name = "yi-preview"
-version = "0.1.0"
-dependencies = [
- "gilrs",
- "tao",
- "wry",
 ]
 
 [[package]]

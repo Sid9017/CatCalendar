@@ -217,7 +217,7 @@ mkScreen('home', {
     const times = fmtTimes(l).map((t, i) => `<div class="${t.getTianShenLuck() === '吉' ? 'ji' : ''} ${isToday && i === nowZ ? 'now' : ''}"><div class="z">${ZHI[i]}</div><div class="l">${t.getTianShen()}·${t.getTianShenLuck()}</div></div>`).join('');
     this.el.innerHTML = `
       <div class="hdr"><div>${cnYear(s.getYear())}年 ${cnCount(s.getMonth())}月 · 星期${s.getWeekInChinese()}</div>
-        <div style="display:flex;align-items:center;gap:8px">${pj.getName()}第${cnCount(since + 1)}日 · ${nj.getName()} ${nj.getSolar().getMonth()}/${nj.getSolar().getDay()}<span class="mini-seal">易</span></div></div>
+        <div style="display:flex;align-items:center;gap:8px">${pj.getName()}第${cnCount(since + 1)}日 · ${nj.getName()} ${nj.getSolar().getMonth()}/${nj.getSolar().getDay()}<span class="mini-seal">喵</span></div></div>
       <div class="hl-date">${MOUNTAIN}<div class="hl-day halo ink-in" style="--d:.05s">${s.getDay()}</div>
       <div class="hl-gz ink-in" style="--d:.25s">${l.getYearInGanZhiExact()}年 ${l.getMonthInGanZhiExact()}月 ${l.getDayInGanZhiExact()}日<br>属${l.getYearShengXiaoExact()} · ${l.getDayNaYin()}</div>
       <div class="hl-lunar halo ink-in" style="--d:.15s"><small>农历</small>${cnDateText(l.getMonthInChinese())}月${cnDateText(l.getDayInChinese())}</div></div>

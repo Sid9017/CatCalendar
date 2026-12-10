@@ -1,6 +1,6 @@
-# 易 · macOS 预览版
+# 喵历（Cat Calendar）· macOS 预览版
 
-解压 `Yi-macOS-arm64.zip`，双击 `Yi.app`。此包用于 Apple Silicon Mac。Rust 负责窗口和应用生命周期，系统 WebKit 显示 640×480 的水墨界面。历法、字库和动画都在本机运行。
+解压 `CatCalendar-macOS-arm64.zip`，双击 `CatCalendar.app`。此包用于 Apple Silicon Mac。Rust 负责窗口和应用生命周期，系统 WebKit 显示 640×480 的水墨界面。历法、字库和动画都在本机运行。
 
 打开后先到猫先生桌前。A、回车或点击入座；在老黄历按 B 回到猫先生，回桌后可见原版舔爪。两个待机片段在不同次入座前独立循环，不在画面上硬切。启用系统「减少动态效果」时保留静态画面。
 
@@ -10,7 +10,7 @@
 
 ## 从源码运行
 
-在 macOS 安装 Rust 和 Xcode Command Line Tools 后执行 `cargo run --locked --release`。执行 `./scripts/package-macos.sh` 可为当前 Mac 架构生成 `dist/Yi.app` 和压缩包。
+在 macOS 安装 Rust 和 Xcode Command Line Tools 后执行 `cargo run --locked --release`。执行 `./scripts/package-macos.sh` 可为当前 Mac 架构生成 `dist/CatCalendar.app` 和压缩包。
 
 `ui/` 包含界面、历法和排盘逻辑。`lunar-javascript` 1.7.8 的许可证在 `ui/vendor/`；`ui/fonts/` 包含龙藏手书、霞鹜文楷、用于阿拉伯数字的 Courier Prime 以及各字体的许可证。本版用于预览界面和传统排盘规则，五行占比使用原型的藏干权重估算。
 

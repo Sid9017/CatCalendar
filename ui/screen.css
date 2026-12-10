@@ -1,10 +1,10 @@
-@font-face { font-family:'Yi Typewriter'; src:url(fonts/courier-prime.ttf) format('truetype'); unicode-range:U+0030-0039,U+0025,U+002D,U+002F,U+003A }
+@font-face { font-family:'CatCalendar Typewriter'; src:url(fonts/courier-prime.ttf) format('truetype'); unicode-range:U+0030-0039,U+0025,U+002D,U+002F,U+003A }
 @font-face { font-family:'Long Cang'; src:url(fonts/brush.ttf) format('truetype') }
 @font-face { font-family:'LXGW WenKai'; src:url(fonts/body.ttf) format('truetype') }
 :root {
   --ink:#1e1a15; --ink2:#4b4339; --ink3:#756956; --paper:#ecdfbf; --zhu:#a8352a;
   --mu:#4b6a47; --huo:#a8432e; --tu:#8b6a39; --jin:#7f786c; --shui:#2d4a5e;
-  --brush:'Yi Typewriter','Long Cang','STKaiti','KaiTi',serif; --kai:'Yi Typewriter','LXGW WenKai','STKaiti','KaiTi',serif;
+  --brush:'CatCalendar Typewriter','Long Cang','STKaiti','KaiTi',serif; --kai:'CatCalendar Typewriter','LXGW WenKai','STKaiti','KaiTi',serif;
   --rule:1px solid rgba(60,44,24,.2);
 }
 * { box-sizing:border-box }

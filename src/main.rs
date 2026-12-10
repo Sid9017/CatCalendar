@@ -19,7 +19,7 @@ fn resource(path: &str) -> Option<(&'static str, &'static [u8])> {
         "/media/cat-idle.mp4" => ("video/mp4", include_bytes!("../ui/media/cat-idle.mp4")),
         "/media/cat-lick.mp4" => ("video/mp4", include_bytes!("../ui/media/cat-lick.mp4")),
         "/media/cat-idle.jpg" => ("image/jpeg", include_bytes!("../ui/media/cat-idle.jpg")),
-        "/yi.js" => ("text/javascript", include_bytes!("../ui/yi.js")),
+        "/cat-calendar.js" => ("text/javascript", include_bytes!("../ui/cat-calendar.js")),
         "/vendor/lunar.js" => ("text/javascript", include_bytes!("../ui/vendor/lunar.js")),
         "/fonts/brush.ttf" => ("font/ttf", include_bytes!("../ui/fonts/brush.ttf")),
         "/fonts/body.ttf" => ("font/ttf", include_bytes!("../ui/fonts/body.ttf")),
@@ -93,13 +93,13 @@ fn webkit_media_ranges() {
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let events = EventLoopBuilder::<()>::with_user_event().build();
     let window = WindowBuilder::new()
-        .with_title("易 · 老黄历与排盘")
+        .with_title("喵历 · Cat Calendar")
         .with_inner_size(LogicalSize::new(896.0, 672.0))
         .with_min_inner_size(LogicalSize::new(640.0, 480.0))
         .build(&events)?;
     let proxy = events.create_proxy();
     let webview = WebViewBuilder::new()
-        .with_custom_protocol("yi".into(), |_, request| {
+        .with_custom_protocol("catcalendar".into(), |_, request| {
             let (status, mime, bytes) = match resource(request.uri().path()) {
                 Some((mime, data)) => (200, mime, data),
                 None => (404, "text/plain", &b"Missing resource"[..]),
@@ -116,14 +116,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 .unwrap()
         })
         .with_navigation_handler(|url| {
-            url == "yi://localhost/" || url == "yi://localhost/index.html"
+            url == "catcalendar://localhost/" || url == "catcalendar://localhost/index.html"
         })
         .with_ipc_handler(move |request| {
             if request.body() == "close" {
                 let _ = proxy.send_event(());
             }
         })
-        .with_url("yi://localhost/index.html")
+        .with_url("catcalendar://localhost/index.html")
         .build(&window)?;
     webview.focus()?;
     let mut input = gamepad::Input::new();
