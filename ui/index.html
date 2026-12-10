@@ -1,0 +1,284 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>喵历 · Cat Calendar</title>
+<link rel="stylesheet" href="screen.css">
+<script defer src="vendor/lunar.js"></script>
+<script defer src="cat-rig-25d.js"></script>
+<script defer src="cat-calendar.js"></script>
+</head>
+<body>
+<main class="r36s-screen" id="screen" aria-label="喵历">
+  <!-- Shared 60fps Pre-Baked Static Fractal Ink-Bleed SVG Filters (full-size textures prevent WKWebView feImage clipping!) -->
+  <svg width="640" height="480" style="position:absolute;left:-9999px;top:-9999px;pointer-events:none;visibility:hidden" aria-hidden="true">
+    <defs>
+      <!-- Blue UI (Curved Ribbon Title, Gothic Calendar, Cat Paw, Baroque Astrolabe; weathered foil mask is GPU-accelerated via CSS mask-image) -->
+      <filter id="inkUiBlue" x="-4%" y="-4%" width="108%" height="108%" color-interpolation-filters="sRGB">
+        <feImage id="feCloudBlue" x="0" y="0" width="640" height="480" preserveAspectRatio="none" result="cloud"/>
+        <feColorMatrix id="cmUiBlue" in="cloud" type="matrix"
+          values="0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  2.8 0 0 0 -2.4" result="inkMask"/>
+        <feDisplacementMap id="dmUiBlue" in="SourceGraphic" in2="cloud" scale="5" xChannelSelector="R" yChannelSelector="G" result="bleed"/>
+        <feComposite in="bleed" in2="inkMask" operator="in"/>
+      </filter>
+
+      <!-- Red UI (Bold Matte Weathered Gold Huangli + Ancient Water Clock) -->
+      <filter id="inkUiRed" x="-4%" y="-4%" width="108%" height="108%" color-interpolation-filters="sRGB">
+        <feImage id="feCloudRed" x="0" y="0" width="640" height="480" preserveAspectRatio="none" result="cloud"/>
+        <feColorMatrix id="cmUiRed" in="cloud" type="matrix"
+          values="0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  2.8 0 0 0 -2.4" result="inkMask"/>
+        <feImage id="feWearRed" x="0" y="0" width="640" height="480" preserveAspectRatio="none" result="wear"/>
+        <feColorMatrix in="wear" type="matrix"
+          values="0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  1.20 0 0 0 0.42" result="wearMask"/>
+        <feDisplacementMap id="dmUiRed" in="SourceGraphic" in2="cloud" scale="5" xChannelSelector="R" yChannelSelector="G" result="bleed"/>
+        <feComposite in="bleed" in2="wearMask" operator="in" result="aged"/>
+        <feComposite in="aged" in2="inkMask" operator="in"/>
+      </filter>
+
+      <!-- Mingpan Xuan-Paper Scroll Marauder's Map Brush Ink-Bleed + Paper-Grain Wear -->
+      <filter id="inkMpPaper" x="-6%" y="-6%" width="112%" height="112%" color-interpolation-filters="sRGB">
+        <feImage id="feCloudMp" x="0" y="0" width="640" height="480" preserveAspectRatio="none" result="cloudRaw"/>
+        <feTile in="cloudRaw" result="cloud"/>
+        <feColorMatrix id="cmMpPaper" in="cloud" type="matrix"
+          values="0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  2.8 0 0 0 1.15" result="inkMask"/>
+        <feImage id="feWearMp" x="0" y="0" width="640" height="480" preserveAspectRatio="none" result="wearRaw"/>
+        <feTile in="wearRaw" result="wear"/>
+        <feColorMatrix in="wear" type="matrix"
+          values="0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  1.15 0 0 0 0.48" result="wearMask"/>
+        <feDisplacementMap id="dmMpPaper" in="SourceGraphic" in2="cloud" scale="1.1" xChannelSelector="R" yChannelSelector="G" result="bleed"/>
+        <feComposite in="bleed" in2="wearMask" operator="in" result="aged"/>
+        <feComposite in="aged" in2="inkMask" operator="in"/>
+      </filter>
+    </defs>
+  </svg>
+
+  <!-- Home Stage: Real-time 60fps 2.5D 34-Joint WebGL Cat Rig (Live2D/Spine hybrid) + 3D-guided transition videos -->
+  <div class="layer home-stage" id="homeStage">
+    <img id="homePoster" src="media/home-dual-scrolls.jpg" alt="喵历主屏">
+    <canvas id="homeRigCanvas" width="1152" height="864" style="opacity:0"></canvas>
+    <video id="homeV1" muted playsinline preload="auto" style="opacity:0"></video>
+    <video id="homeV2" muted playsinline preload="auto" style="opacity:0"></video>
+    <button class="scroll-hit left" id="hitBlue" aria-label="L2 拉下星空公历"></button>
+    <button class="scroll-hit right" id="hitRed" aria-label="R2 拉下红纸黄历"></button>
+  </div>
+
+  <!-- 1152x864 @ 60fps Native HD Scroll Transition Canvas & Camera Crane Video Layer -->
+  <canvas class="scroll-anim-canvas" id="scrollAnimCanvas" width="1152" height="864"></canvas>
+  <video class="scroll-anim-video" id="scrollAnimV" muted playsinline preload="auto"></video>
+
+  <!-- FULLSCREEN L2: Starry Indigo Parchment + Medieval Ribbon & Baroque Silver Wreath + 60fps GPU Marauder's Map Ink-Bleed -->
+  <div class="fs-scroll" id="fsBlue">
+    <img class="fs-bg-plain" src="media/scroll-blue-plain.jpg" alt="星空深蓝羊皮纸底">
+    <canvas class="fs-gl-art" id="glBlue" width="1152" height="864" aria-label="中世纪飘带与巴洛克做旧烫银星图"></canvas>
+
+    <div class="blue-ui">
+      <!-- Arched Gothic Title nested directly inside the hand-drawn Medieval curling ribbon -->
+      <svg class="ribbon-title-svg" viewBox="0 0 640 480" fill="none" aria-hidden="true">
+        <defs>
+          <path id="medievalRibbonArc" d="M 120.5,90.7 Q 195.5,62.9 270.5,90.7"/>
+        </defs>
+        <text class="gothic-font" fill="#d8e1ec" stroke="#d8e1ec" stroke-width="0.25" font-size="22.5" font-weight="700" letter-spacing="1.6" text-anchor="middle">
+          <textPath id="calRibbonTitle" href="#medievalRibbonArc" startOffset="50%">2026 · Dec</textPath>
+        </text>
+      </svg>
+
+      <!-- Left: Vintage Gothic Date Grid + Baroque Scrollwork Dividers + Stamped Cat-Paw Cutout Today -->
+      <div class="blue-left">
+        <div>
+          <div class="blue-cal-weekrow" id="calWeekRow"></div>
+          <svg class="baroque-divider" id="baroqueDivTop" viewBox="0 0 268 14" fill="none" aria-hidden="true">
+            <path d="M 4,7 C 20,2 34,12 52,7 C 70,2 88,9 112,7 C 120,6.2 125,3.5 134,7 C 143,3.5 148,6.2 156,7 C 180,9 198,2 216,7 C 234,12 248,2 264,7"
+              stroke="#d3dce7" stroke-width="1.35" stroke-opacity="0.82" stroke-linecap="round"/>
+            <path d="M 14,9 C 24,13 35,9 42,6 M 254,9 C 244,13 233,9 226,6 M 118,10 C 124,13 130,11 134,7 C 138,11 144,13 150,10"
+              stroke="#d3dce7" stroke-width="1" stroke-opacity="0.64" stroke-linecap="round"/>
+            <path d="M 134,2.2 L 137.4,7 L 134,11.8 L 130.6,7 Z" fill="#d8e1ec"/>
+            <circle cx="88" cy="7" r="1.4" fill="#d3dce7" fill-opacity="0.78"/>
+            <circle cx="180" cy="7" r="1.4" fill="#d3dce7" fill-opacity="0.78"/>
+          </svg>
+          <div class="blue-cal-grid" id="calGrid"></div>
+        </div>
+        <div>
+          <svg class="baroque-divider" id="baroqueDivBot" viewBox="0 0 268 14" fill="none" aria-hidden="true" style="margin-bottom:3px">
+            <path d="M 10,7 C 28,11 46,3 66,7 C 86,11 104,5 122,7 C 127,7.6 130,10 134,7 C 138,10 141,7.6 146,7 C 164,5 182,11 202,7 C 222,3 240,11 258,7"
+              stroke="#d3dce7" stroke-width="1.25" stroke-opacity="0.76" stroke-linecap="round"/>
+            <path d="M 134,2.6 L 136.8,7 L 134,11.4 L 131.2,7 Z" fill="#d3dce7"/>
+            <path d="M 122,4.5 C 126,2.2 131,3.2 134,7 C 137,3.2 142,2.2 146,4.5" stroke="#d3dce7" stroke-width="0.95" stroke-opacity="0.68" stroke-linecap="round"/>
+          </svg>
+          <div class="blue-emblem-footer">
+            <span class="dial-glyph-item" id="dialZodiacTag">XII</span>
+            <svg class="dial-fleur-sep" id="dialFleurLeft" viewBox="0 0 14 10" fill="none" aria-hidden="true">
+              <path d="M1,5 C4,2 5.5,5 7,5 C8.5,5 10,2 13,5 C10,8 8.5,5 7,5 C5.5,5 4,8 1,5 Z" fill="currentColor" fill-opacity="0.75"/>
+            </svg>
+            <span class="dial-glyph-item" id="dialWeekTag">☿ Wed</span>
+            <svg class="dial-fleur-sep" id="dialFleurRight" viewBox="0 0 14 10" fill="none" aria-hidden="true">
+              <path d="M1,5 C4,2 5.5,5 7,5 C8.5,5 10,2 13,5 C10,8 8.5,5 7,5 C5.5,5 4,8 1,5 Z" fill="currentColor" fill-opacity="0.75"/>
+            </svg>
+            <span class="dial-glyph-item" id="dialMoonTag">New</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Right Corner: Flat Matte Weathered Silver Astronomical Clock centered dead-center inside the Baroque Wreath -->
+      <div class="blue-right-dial">
+        <svg class="astrolabe-svg" id="astrolabeSvg" viewBox="0 0 240 240" fill="none" aria-label="做旧扁平烫银十二宫月相天文时钟">
+          <path id="clockTopFleur" style="color:#dce5f0" d="M120,0.5 C122.4,4.8 124.2,7.2 120,12.5 C115.8,7.2 117.6,4.8 120,0.5 Z M113.5,8.2 C115.5,4.8 118.2,6.4 120,9.5 C121.8,6.4 124.5,4.8 126.5,8.2 C123.6,9.4 121.4,10.2 120,12.2 C118.6,10.2 116.4,9.4 113.5,8.2 Z" fill="currentColor"/>
+          <g id="clockFaceMarks"></g>
+          <g id="moonPhaseAperture" style="color:#d3dce7"></g>
+          <g id="weekdayCartouche" style="color:#d8e1ec">
+            <path d="M97,156 C100,149 107,147.5 120,147.5 C133,147.5 140,149 143,156 C140,163 133,164.5 120,164.5 C107,164.5 100,163 97,156 Z"
+              fill="#132540" fill-opacity="0.9" stroke="currentColor" stroke-width="1.35"/>
+            <path d="M89,156 C92,152.5 95,153.5 97,156 C95,158.5 92,159.5 89,156 Z M151,156 C148,152.5 145,153.5 143,156 C145,158.5 148,159.5 151,156 Z"
+              fill="currentColor" fill-opacity="0.82"/>
+            <text id="clockWeekText" class="gothic-font" x="120" y="156.5" fill="currentColor" stroke="currentColor" stroke-width="0.2" font-size="12.8" font-weight="700" letter-spacing="1.1" text-anchor="middle" dominant-baseline="central">Wed</text>
+          </g>
+          <g id="clockHourHand" style="transform-origin:120px 120px;color:#d8e1ec">
+            <path d="M120,126 L117.5,112 L119,82 L120,76 L121,82 L122.5,112 Z" fill="currentColor"/>
+            <circle cx="120" cy="88" r="3.6" fill="#132540" stroke="currentColor" stroke-width="1.6"/>
+          </g>
+          <g id="clockMinuteHand" style="transform-origin:120px 120px;color:#d8e1ec">
+            <path d="M120,130 L118.4,114 L119.2,58 L120,50 L120.8,58 L121.6,114 Z" fill="currentColor"/>
+            <polygon points="120,62 122.8,67 120,72 117.2,67" fill="#132540" stroke="currentColor" stroke-width="1.2"/>
+          </g>
+          <g id="clockSecondHand" style="transform-origin:120px 120px;color:#c3d0e0">
+            <line x1="120" y1="136" x2="120" y2="46" stroke="currentColor" stroke-width="1.05" stroke-opacity="0.88"/>
+            <circle cx="120" cy="136" r="2.2" fill="currentColor"/>
+          </g>
+          <g id="clockHub" style="color:#d8e1ec">
+            <circle cx="120" cy="120" r="4.5" fill="#132540" stroke="currentColor" stroke-width="1.8"/>
+            <circle cx="120" cy="120" r="1.6" fill="currentColor"/>
+          </g>
+        </svg>
+      </div>
+    </div>
+  </div>
+
+  <!-- FULLSCREEN R2: Red Xuan-Paper Abstract Xieyi Pear Blossom Huangli + Occasional Drifting Petals + Ancient Water Clock -->
+  <div class="fs-scroll" id="fsRed">
+    <img class="fs-bg-plain" src="media/scroll-red-plain.jpg" alt="朱砂红洒金宣纸底">
+    <canvas class="fs-gl-art" id="glRed" width="1152" height="864" aria-label="传统国画大写意水墨梨花"></canvas>
+
+    <!-- Occasional gently drifting ink-wash white pear petals -->
+    <div class="red-petals-layer" id="redPetalsLayer" aria-hidden="true">
+      <svg class="pear-petal" style="--px:22%;--ps:13px;--pd:14s;--pdelay:0.8s" viewBox="0 0 18 18" fill="none">
+        <path d="M9,1 C13,3 15.5,8.5 13,13.5 C11,16.5 6.5,16.5 4.8,13 C2.8,9 5.2,3.2 9,1 Z" fill="#f7ece2" fill-opacity="0.78"/>
+      </svg>
+      <svg class="pear-petal" style="--px:39%;--ps:11px;--pd:17s;--pdelay:5.2s" viewBox="0 0 18 18" fill="none">
+        <path d="M8.5,1.5 C13,4 15,9.5 12,14 C9.5,16.8 5.2,15.2 4.2,11.5 C3,7.5 5.2,3.4 8.5,1.5 Z" fill="#f3e5d9" fill-opacity="0.72"/>
+      </svg>
+      <svg class="pear-petal" style="--px:14%;--ps:10px;--pd:19s;--pdelay:10.5s" viewBox="0 0 18 18" fill="none">
+        <path d="M9,2 C13.5,4.2 14.5,10 11.5,14.2 C9,16.5 5,15.5 4.2,11.8 C3.4,8 5.8,3.6 9,2 Z" fill="#f8efe7" fill-opacity="0.68"/>
+      </svg>
+      <svg class="pear-petal" style="--px:52%;--ps:12px;--pd:22s;--pdelay:15.2s" viewBox="0 0 18 18" fill="none">
+        <path d="M9,1.2 C12.8,3.8 15,8.8 12.2,13.8 C10,16.5 5.8,15.6 4.6,12.2 C3.2,8.5 5.5,3 9,1.2 Z" fill="#f6eae0" fill-opacity="0.7"/>
+      </svg>
+    </div>
+
+    <!-- Bottom-Left: 60fps Continuous Hand-Drawn Waving Lucky Cat + Auspicious Offering Fruits -->
+    <video class="red-lucky-cat" id="redLuckyCat" src="media/lucky-cat-wave.mp4" muted loop playsinline preload="auto" aria-label="招財貓與供果"></video>
+
+    <div class="red-ui">
+      <svg class="gold-frame-svg" viewBox="0 0 640 480" fill="none" aria-hidden="true">
+        <rect x="13" y="13" width="614" height="454" stroke="#e4c676" stroke-width="2" stroke-opacity="0.86"/>
+        <rect x="19" y="19" width="602" height="442" stroke="#e4c676" stroke-width="1" stroke-opacity="0.52"/>
+        <g stroke="#e4c676" stroke-width="1.8" stroke-opacity="0.88" fill="none">
+          <path d="M13 30 L30 30 L30 13"/>
+          <path d="M627 30 L610 30 L610 13"/>
+          <path d="M13 450 L30 450 L30 467"/>
+          <path d="M627 450 L610 450 L610 467"/>
+        </g>
+      </svg>
+
+      <div class="red-top-bar">
+        <div class="red-ganzhi-row">
+          <span class="red-ganzhi matte-gold-yang">丙午年</span>
+          <span class="red-seal-yin matte-gold-yin">金匱黃道</span>
+        </div>
+        <span class="red-ganzhi matte-gold-yang" style="font-size:21px;letter-spacing:2.5px">庚子月 · 丁巳日</span>
+      </div>
+
+      <!-- Center-Upper Date Hero (poised in open red xuan paper between pear blossoms and water clock) -->
+      <div class="red-date-hero">
+        <span class="red-lunar-tag matte-gold-yin">冬月 · 大雪三日</span>
+        <div class="red-lunar-big matte-gold-yang">初一</div>
+        <div class="red-solar-sub matte-gold-yang">二〇二六 拾貳月玖日</div>
+      </div>
+
+      <!-- Bottom-Center Full Almanac Rows (ZERO text removed!) -->
+      <div class="red-almanac-rows">
+        <div class="hl-row"><span class="hl-chip-yin matte-gold-yin">宜</span><span class="matte-gold-yang">祭祀 · 祈福 · 納采 · 會友 · 整理書房</span></div>
+        <div class="hl-row"><span class="hl-chip-yin matte-gold-yin">忌</span><span class="matte-gold-yang">動土 · 破屋 · 遠行夜歸</span></div>
+        <div class="hl-row"><span class="hl-chip-yang matte-gold-yang">煞</span><span class="matte-gold-yang">沖豬（辛亥）煞東 · 喜神正南</span></div>
+        <div class="hl-row"><span class="hl-chip-yang matte-gold-yang">時</span><span class="matte-gold-yang">吉時：丑 · 辰 · 午 · 未</span></div>
+      </div>
+
+      <!-- Right Column: Ancient Chinese Water Clock (十二地支 · 幾時幾刻 · 當前時運) -->
+      <div class="red-water-clock" aria-label="古代銅壺滴漏計時水表">
+        <svg class="water-clock-svg" id="waterClockSvg" viewBox="0 0 118 304" fill="none"></svg>
+        <div class="wc-readout">
+          <span class="wc-shike-pill matte-gold-yin" id="wcShikeText">未時二刻</span>
+          <span class="wc-caption matte-gold-yang" id="wcSubText">明堂吉時</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Top-Down Mode 1: Mingpan (Select 4 methods directly via joystick cursor on the 4 hand-painted desk props!) -->
+  <div class="topdown-layer" id="tdCompass">
+    <img class="topdown-bg" src="media/scene-mingpan.jpg" alt="命盘俯视桌面">
+    <div class="desk-ui">
+      <button class="mp-prop-btn label-top selected cursor-on" data-mp="bazi" data-label="四柱八字" title="玉印 · 四柱八字"
+        style="left:34px;top:254px;width:68px;height:80px"><img src="media/mp-prop-bazi.png" alt=""></button>
+      <button class="mp-prop-btn" data-mp="liuyao" data-label="六爻" title="三錢 · 六爻"
+        style="left:106px;top:268px;width:64px;height:80px"><img src="media/mp-prop-liuyao.png" alt=""></button>
+      <button class="mp-prop-btn lower-row" data-mp="meihua" data-label="梅花易數" title="梅枝 · 梅花易數"
+        style="left:32px;top:326px;width:80px;height:108px"><img src="media/mp-prop-meihua.png" alt=""></button>
+      <button class="mp-prop-btn lower-row" data-mp="qimen" data-label="奇門遁甲" title="九宮 · 奇門遁甲"
+        style="left:98px;top:366px;width:68px;height:70px"><img src="media/mp-prop-qimen.png" alt=""></button>
+
+      <div class="mp-paper" id="mpPaper"></div>
+      <div class="explain-bar">
+        <span class="explain-badge" id="mpBadge">搖桿光標</span>
+        <span id="mpExplain">移動搖桿光標點選桌面玉印、三錢、梅枝或九宮切換四法，懸停宣紙墨字可看明文解釋。</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Top-Down Mode 2: Crystal Ball -->
+  <div class="topdown-layer" id="tdOrb">
+    <img class="topdown-bg" src="media/scene-orb.jpg" alt="水晶球俯视桌面">
+    <div class="desk-ui">
+      <div class="sub-nav" id="orbSubNav">
+        <button class="sub-pill active" data-orb="daily">当日星座运势</button>
+        <button class="sub-pill" data-orb="natal">本命四象人生分析</button>
+      </div>
+      <button class="elem-btn" style="left:41px;top:114px" data-elem="fire" title="火象能量"></button>
+      <button class="elem-btn" style="left:306px;top:114px" data-elem="earth" title="土象能量"></button>
+      <button class="elem-btn" style="left:41px;top:358px" data-elem="air" title="风象能量"></button>
+      <button class="elem-btn" style="left:306px;top:358px" data-elem="water" title="水象能量"></button>
+      <div class="orb-paper" id="orbPaper"></div>
+      <div class="explain-bar">
+        <span class="explain-badge" id="orbBadge">星象明文</span>
+        <span id="orbExplain">悬停左侧桌面的火/土/风/水四元素徽记，或切换「当日运势 / 本命四象分析」查看解读。</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Top-Down Mode 3: Tarot Desk -->
+  <div class="topdown-layer" id="tdTarot">
+    <img class="topdown-bg" src="media/scene-tarot.jpg" alt="塔罗牌俯视桌面">
+    <div class="desk-ui">
+      <div class="sub-nav">
+        <button class="sub-pill active" id="tarotResetBtn">重新洗牌 (3张牌阵)</button>
+      </div>
+      <div class="tarot-fan-hit" id="tarotFan"></div>
+      <div class="tarot-slots" id="tarotSlots"></div>
+      <div class="explain-bar">
+        <span class="explain-badge" id="tarotBadge">塔罗指引</span>
+        <span id="tarotExplain">在上方牌扇点选（或按 A）依次抽出 3 张牌放入「现况 / 阻力 / 下一步」，悬停已翻开牌面看明文解读。</span>
+      </div>
+    </div>
+  </div>
+</main>
+</body>
+</html>
