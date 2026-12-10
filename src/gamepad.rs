@@ -9,6 +9,10 @@ enum Action {
     Right,
     Confirm,
     Back,
+    L1,
+    R1,
+    L2,
+    R2,
 }
 
 impl Action {
@@ -20,6 +24,10 @@ impl Action {
             Self::Right => "press('right')",
             Self::Confirm => "press('a')",
             Self::Back => "press('b')",
+            Self::L1 => "press('l1')",
+            Self::R1 => "press('r1')",
+            Self::L2 => "press('l2')",
+            Self::R2 => "press('r2')",
         }
     }
 }
@@ -48,7 +56,15 @@ impl Held {
         if self.action != action {
             self.action = action;
             self.repeat_at = match action {
-                None | Some(Action::Confirm | Action::Back) => None,
+                None
+                | Some(
+                    Action::Confirm
+                    | Action::Back
+                    | Action::L1
+                    | Action::R1
+                    | Action::L2
+                    | Action::R2,
+                ) => None,
                 _ => Some(now + Duration::from_millis(420)),
             };
             return action;
@@ -78,6 +94,10 @@ impl Input {
         let action = self.pads.gamepads().find_map(|(_, pad)| {
             // Physical east/south match the printed A/B positions on the R36S.
             [
+                (Button::LeftTrigger2, Action::L2),
+                (Button::RightTrigger2, Action::R2),
+                (Button::LeftTrigger, Action::L1),
+                (Button::RightTrigger, Action::R1),
                 (Button::South, Action::Back),
                 (Button::East, Action::Confirm),
                 (Button::DPadLeft, Action::Left),
@@ -112,7 +132,14 @@ mod tests {
     fn only_directions_repeat() {
         let mut held = Held::default();
         let start = Instant::now();
-        for key in [Action::Confirm, Action::Back] {
+        for key in [
+            Action::Confirm,
+            Action::Back,
+            Action::L1,
+            Action::R1,
+            Action::L2,
+            Action::R2,
+        ] {
             assert_eq!(held.update(Some(key), start), Some(key));
             assert_eq!(held.update(Some(key), start + Duration::from_secs(2)), None);
             held.update(None, start);

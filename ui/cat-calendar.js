@@ -1,714 +1,1200 @@
-
 "use strict";
-/* ══════════════════ 基础表 ══════════════════ */
-const GAN = '甲乙丙丁戊己庚辛壬癸', ZHI = '子丑寅卯辰巳午未申酉戌亥';
-const WX_G = {甲:'木',乙:'木',丙:'火',丁:'火',戊:'土',己:'土',庚:'金',辛:'金',壬:'水',癸:'水'};
-const WX_Z = {子:'水',丑:'土',寅:'木',卯:'木',辰:'土',巳:'火',午:'火',未:'土',申:'金',酉:'金',戌:'土',亥:'水'};
-const WX_CLS = {木:'wx-mu',火:'wx-huo',土:'wx-tu',金:'wx-jin',水:'wx-shui'};
-const SHENG = {木:'火',火:'土',土:'金',金:'水',水:'木'}, KE = {木:'土',土:'水',水:'火',火:'金',金:'木'};
-const wxOf = c => WX_G[c] || WX_Z[c];
-const gz60 = s => { const g = GAN.indexOf(s[0]), z = ZHI.indexOf(s[1]); for (let k = 0; k < 60; k++) if (k % 10 === g && k % 12 === z) return k; return -1; };
-const gzName = k => GAN[k % 10] + ZHI[k % 12];
-const CN_DIGITS = '零壹贰叁肆伍陆柒捌玖';
-const cnYear = year => Array.from(String(year), digit => CN_DIGITS[digit]).join('');
-// Counts displayed here are ages, ordinals or calendar counts below one hundred.
-function cnCount(n) {
-  if (n < 10) return CN_DIGITS[n];
-  return CN_DIGITS[Math.floor(n / 10)] + '拾' + (n % 10 ? CN_DIGITS[n % 10] : '');
+
+// ── Responsive 4:3 Scaling inside the Native Rust Window (maintains 1152x864 HD native sharpness!) ──
+const screenEl = document.getElementById('screen');
+function fitViewport() {
+  const s = Math.min(window.innerWidth / 640, window.innerHeight / 480);
+  screenEl.style.setProperty('--scale', String(s));
 }
-const cnDateText = text => text.replace(/[零〇一二三四五六七八九十廿卅]/g, c =>
-  ({'〇':'零','十':'拾','廿':'贰拾','卅':'叁拾'})[c] || CN_DIGITS['零一二三四五六七八九'.indexOf(c)]);
-const castStage = n => n === 6 ? '成卦' : `第${cnCount(n + 1)}爻`;
-const pad2 = n => String(n).padStart(2, '0');
-const $ = (s, r = document) => r.querySelector(s);
-const ease = {
-  outCubic: t => 1 - Math.pow(1 - t, 3), outQuart: t => 1 - Math.pow(1 - t, 4),
-  inOutCubic: t => t < .5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2,
+window.addEventListener('resize', fitViewport);
+fitViewport();
+
+const MODES = [
+  { id: 'compass', name: '命盘',   label: '命盘（四柱·六爻·梅花·奇门）', tdId: 'tdCompass' },
+  { id: 'orb',     name: '水晶球', label: '水晶球（星座运势·四象分析）', tdId: 'tdOrb' },
+  { id: 'tarot',   name: '塔罗牌', label: '塔罗牌（78张韦特三牌阵）',    tdId: 'tdTarot' },
+];
+
+let modeIdx = 0;
+let sceneState = 'home'; // 'home' | 'topdown' | 'blueScroll' | 'redScroll'
+let busy = false;
+
+const homeStage = document.getElementById('homeStage');
+const homePoster = document.getElementById('homePoster');
+const homeRigCanvas = document.getElementById('homeRigCanvas');
+const homeV1 = document.getElementById('homeV1');
+const homeV2 = document.getElementById('homeV2');
+const scrollAnimV = document.getElementById('scrollAnimV');
+const fsBlue = document.getElementById('fsBlue');
+const fsRed = document.getElementById('fsRed');
+
+// ── Blue Starry Calendar: Vintage Gothic + Baroque Scrollwork + Solid Cat-Paw Cutout + Wreath-Centered Clock ──
+const ZODIAC_PATHS = [
+  'M2 4 C2 1.5 5.5 1.5 6 4.5 C6.5 1.5 10 1.5 10 4 M6 4.5 L6 10.5',
+  'M2.5 2 C3.5 4.2 8.5 4.2 9.5 2 M6 4.2 A3.1 3.1 0 1 0 6 10.4 A3.1 3.1 0 1 0 6 4.2',
+  'M2.5 2.2 Q6 3.6 9.5 2.2 M2.5 9.8 Q6 8.4 9.5 9.8 M4.4 2.9 L4.4 9.1 M7.6 2.9 L7.6 9.1',
+  'M3.5 4.2 A1.7 1.7 0 1 0 3.5 7.6 A1.7 1.7 0 1 0 3.5 4.2 M3.5 4.2 Q7 2.2 9.5 4.5 M8.5 7.8 A1.7 1.7 0 1 0 8.5 4.4 A1.7 1.7 0 1 0 8.5 7.8 M8.5 7.8 Q5 9.8 2.5 7.5',
+  'M3.4 7.8 A1.6 1.6 0 1 0 3.4 4.6 A1.6 1.6 0 1 0 3.4 7.8 M4.8 5.4 C5.4 2 9 2.2 8.6 5.8 C8.3 8.5 6.8 9.6 8.8 10.2',
+  'M2.2 3.2 L2.2 8.5 M2.2 4.5 C3.4 2.6 4.8 3.2 4.8 5 L4.8 8.5 M4.8 4.5 C6 2.6 7.4 3.2 7.4 5 L7.4 8.5 C7.4 9.8 8.8 9.8 9.6 8 C10.2 6.5 9.2 5.2 8.2 6.2 L7.4 9.8',
+  'M2 9.6 L10 9.6 M2 7.4 L4.1 7.4 A2.2 2.2 0 1 1 7.9 7.4 L10 7.4',
+  'M2 3.2 L2 8.5 M2 4.5 C3.3 2.6 4.7 3.2 4.7 5 L4.7 8.5 M4.7 4.5 C6 2.6 7.4 3.2 7.4 5 L7.4 8.2 C7.4 9.6 8.8 9.6 9.8 8.6 M8.6 8.2 L10 8.6 L9.5 10',
+  'M2.4 9.6 L9.6 2.4 M6.2 2.4 L9.6 2.4 L9.6 5.8 M3.6 5.2 L6.8 8.4',
+  'M2.2 3.5 C3.2 2.4 4.2 3 4.2 4.5 L4.2 8.8 M4.2 5 C5.4 2.6 7 3.2 7 5.2 L7 8.4 C7 10 9.6 10 9.6 8.2 C9.6 6.8 7.5 6.8 7.2 8.2',
+  'M1.8 4.6 L3.6 3 L5.4 4.6 L7.2 3 L9 4.6 L10.2 3.5 M1.8 8.2 L3.6 6.6 L5.4 8.2 L7.2 6.6 L9 8.2 L10.2 7.1',
+  'M2.8 2.2 Q5.4 6 2.8 9.8 M9.2 2.2 Q6.6 6 9.2 9.8 M2.4 6 L9.6 6',
+];
+const CLOCK_ROMAN = ['XII','I','II','III','IV','V','VI','VII','VIII','IX','X','XI'];
+const CLOCK_ZODIAC_IDX = [8, 9, 10, 11, 0, 1, 2, 3, 4, 5, 6, 7];
+const WEEK_EN = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+const WEEK_GLYPHS = ['☉','☽','♂','☿','♃','♀','♄'];
+const SVG_NS = 'http://www.w3.org/2000/svg';
+const FIXED_DAY = 9;
+
+function svgEl(tag, attrs = {}, text = '') {
+  const el = document.createElementNS(SVG_NS, tag);
+  for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, String(v));
+  if (text) el.textContent = text;
+  return el;
+}
+
+function buildAstronomicalClock() {
+  const marks = document.getElementById('clockFaceMarks');
+  marks.innerHTML = '';
+
+  for (let m = 0; m < 60; m++) {
+    const a = (m * 6 - 90) * Math.PI / 180;
+    const isHour = m % 5 === 0;
+    const r0 = isHour ? 99.5 : 102.5;
+    marks.appendChild(svgEl('line', {
+      x1: (120 + r0 * Math.cos(a)).toFixed(2),
+      y1: (120 + r0 * Math.sin(a)).toFixed(2),
+      x2: (120 + 106 * Math.cos(a)).toFixed(2),
+      y2: (120 + 106 * Math.sin(a)).toFixed(2),
+      stroke: '#d3dce7',
+      'stroke-width': isHour ? '1.8' : '0.85',
+      'stroke-opacity': isHour ? '0.92' : '0.48'
+    }));
+  }
+
+  for (let i = 0; i < 12; i++) {
+    const a = (i * 30 - 90) * Math.PI / 180;
+    const isCurrentMonth = (i === 0);
+
+    const b = ((i * 30 - 15) - 90) * Math.PI / 180;
+    marks.appendChild(svgEl('line', {
+      x1: (120 + 85 * Math.cos(b)).toFixed(2),
+      y1: (120 + 85 * Math.sin(b)).toFixed(2),
+      x2: (120 + 100 * Math.cos(b)).toFixed(2),
+      y2: (120 + 100 * Math.sin(b)).toFixed(2),
+      stroke: '#d3dce7', 'stroke-width': '0.75', 'stroke-opacity': '0.42'
+    }));
+
+    const zx = 120 + 92 * Math.cos(a), zy = 120 + 92 * Math.sin(a);
+    const zp = svgEl('g', {
+      transform: `translate(${zx.toFixed(2)} ${zy.toFixed(2)}) translate(-5 -5) scale(0.84)`
+    });
+    zp.appendChild(svgEl('path', {
+      d: ZODIAC_PATHS[CLOCK_ZODIAC_IDX[i]],
+      stroke: isCurrentMonth ? '#eef4fb' : '#bcc8d8',
+      'stroke-width': isCurrentMonth ? '2.0' : '1.45',
+      'stroke-linecap': 'round', 'stroke-linejoin': 'round', fill: 'none'
+    }));
+    marks.appendChild(zp);
+
+    const rx = 120 + 75 * Math.cos(a), ry = 120 + 75 * Math.sin(a);
+    marks.appendChild(svgEl('text', {
+      class: 'gothic-font',
+      x: rx.toFixed(2), y: ry.toFixed(2),
+      fill: isCurrentMonth ? '#eef4fb' : '#d3dce7',
+      stroke: isCurrentMonth ? '#eef4fb' : '#d3dce7',
+      'stroke-width': isCurrentMonth ? '0.28' : '0.16',
+      'font-size': (i % 3 === 0) ? '12.2' : '10.4',
+      'font-weight': '700',
+      'text-anchor': 'middle', 'dominant-baseline': 'central'
+    }, CLOCK_ROMAN[i]));
+  }
+
+  marks.appendChild(svgEl('circle', {
+    cx: 120, cy: 120, r: 85,
+    stroke: '#d3dce7', 'stroke-width': '0.9', 'stroke-opacity': '0.52'
+  }));
+}
+
+function renderMoonAperture() {
+  const g = document.getElementById('moonPhaseAperture');
+  g.innerHTML = '';
+  const winPath = 'M 86,105 A 34,34 0 0 1 154,105 Q 137,96 120,104 Q 103,96 86,105 Z';
+  g.appendChild(svgEl('path', {
+    d: winPath,
+    fill: '#0e1d35', 'fill-opacity': '0.94',
+    stroke: '#d3dce7', 'stroke-width': '1.5'
+  }));
+  [[98, 95, 1.1], [106, 84, 1.4], [136, 86, 1.3], [143, 95, 1.0]].forEach(([sx, sy, sr]) => {
+    g.appendChild(svgEl('circle', { cx: sx, cy: sy, r: sr, fill: '#d3dce7', 'fill-opacity': '0.85' }));
+  });
+  const cx = 120, cy = 87.5, R = 10.5;
+  g.appendChild(svgEl('circle', {
+    cx, cy, r: R,
+    fill: '#182d4d', stroke: '#d3dce7', 'stroke-width': '1.15', 'stroke-opacity': '0.7'
+  }));
+  g.appendChild(svgEl('path', {
+    d: `M ${cx} ${cy - R} A ${R} ${R} 0 0 1 ${cx} ${cy + R} A ${(R * 0.62).toFixed(1)} ${R} 0 0 0 ${cx} ${cy - R} Z`,
+    fill: '#e2eaf4'
+  }));
+}
+
+function updateClockHands() {
+  const now = new Date();
+  const sec = now.getSeconds() + now.getMilliseconds() / 1000;
+  const min = now.getMinutes() + sec / 60;
+  const hr  = (now.getHours() % 12) + min / 60;
+  const hEl = document.getElementById('clockHourHand');
+  const mEl = document.getElementById('clockMinuteHand');
+  const sEl = document.getElementById('clockSecondHand');
+  if (hEl) hEl.style.transform = `rotate(${(hr * 30).toFixed(2)}deg)`;
+  if (mEl) mEl.style.transform = `rotate(${(min * 6).toFixed(2)}deg)`;
+  if (sEl) sEl.style.transform = `rotate(${(sec * 6).toFixed(2)}deg)`;
+}
+
+function createCatPawTodaySvg(dayNum) {
+  // Anatomically realistic feline paw print: trilobed bell-shaped metacarpal pad +
+  // 4 asymmetric teardrop/almond toe pads (leading inner-left toe, retractable-claw feline silhouette)
+  const svg = svgEl('svg', { class: 'paw-today-svg', viewBox: '0 0 44 42', fill: 'none', 'aria-label': `Today ${dayNum}` });
+  const defs = svgEl('defs');
+  const mask = svgEl('mask', { id: 'pawTodayCutoutMask' });
+  mask.appendChild(svgEl('rect', { x: 0, y: 0, width: 44, height: 42, fill: '#ffffff' }));
+  mask.appendChild(svgEl('text', {
+    class: 'gothic-font',
+    x: '22', y: '27.4',
+    fill: '#000000',
+    'font-size': '16.8',
+    'font-weight': '800',
+    'text-anchor': 'middle',
+    'dominant-baseline': 'central'
+  }, String(dayNum)));
+  defs.appendChild(mask);
+  svg.appendChild(defs);
+
+  const pawGroup = svgEl('g', { fill: '#dce5f0', mask: 'url(#pawTodayCutoutMask)' });
+  // 4 realistic asymmetric domestic-cat teardrop toe pads (leading inner-left toe, no claws)
+  pawGroup.appendChild(svgEl('path', {
+    d: 'M 6.0,15.6 C 7.9,15.2 9.9,17.4 10.1,20.2 C 10.2,22.3 8.8,23.5 7.1,23.1 C 5.1,22.6 4.0,20.4 4.3,18.0 C 4.5,16.4 5.1,15.7 6.0,15.6 Z'
+  }));
+  pawGroup.appendChild(svgEl('path', {
+    d: 'M 15.6,6.8 C 17.5,6.6 19.2,9.0 19.1,11.9 C 19.0,14.1 17.5,15.4 15.8,15.1 C 13.9,14.8 12.9,12.6 13.3,10.0 C 13.6,8.0 14.4,6.9 15.6,6.8 Z'
+  }));
+  pawGroup.appendChild(svgEl('path', {
+    d: 'M 27.6,7.8 C 25.7,7.7 24.2,10.2 24.4,13.0 C 24.6,15.1 26.1,16.2 27.7,15.9 C 29.5,15.5 30.5,13.2 30.1,10.7 C 29.7,8.9 28.8,7.9 27.6,7.8 Z'
+  }));
+  pawGroup.appendChild(svgEl('path', {
+    d: 'M 37.8,16.4 C 35.9,16.0 34.0,18.2 33.9,20.9 C 33.8,23.0 35.2,24.2 36.9,23.8 C 38.8,23.3 39.9,21.1 39.5,18.7 C 39.3,17.2 38.7,16.5 37.8,16.4 Z'
+  }));
+  // Realistic domestic-cat metacarpal pad: subtle bilobed upper dip + broad flanks + 3 distinct basal lobes
+  pawGroup.appendChild(svgEl('path', {
+    d: 'M 22.0,18.5 C 23.6,18.4 25.6,17.8 27.4,19.4 C 29.6,21.4 31.8,24.8 33.2,28.4 C 34.4,31.4 33.6,34.6 30.8,35.6 C 28.6,36.4 26.6,34.6 25.4,34.0 C 24.4,33.6 23.8,35.6 22.0,35.8 C 20.2,35.6 19.6,33.6 18.6,34.0 C 17.4,34.6 15.4,36.4 13.2,35.6 C 10.4,34.6 9.6,31.4 10.8,28.4 C 12.2,24.8 14.4,21.4 16.6,19.4 C 18.4,17.8 20.4,18.4 22.0,18.5 Z'
+  }));
+  svg.appendChild(pawGroup);
+  return svg;
+}
+
+(function buildCal() {
+  buildAstronomicalClock();
+  renderMoonAperture();
+  updateClockHands();
+  setInterval(updateClockHands, 250);
+
+  const weekIdx = 3;
+  const zodiacIdx = 8;
+  document.getElementById('clockWeekText').textContent = WEEK_EN[weekIdx];
+  document.getElementById('dialZodiacTag').innerHTML =
+    `<svg width="11" height="11" viewBox="0 0 12 12" fill="none" style="flex-shrink:0"><path d="${ZODIAC_PATHS[zodiacIdx]}" stroke="#d5dfe9" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/></svg><span>XII</span>`;
+  document.getElementById('dialWeekTag').textContent = `${WEEK_GLYPHS[weekIdx]}\uFE0E ${WEEK_EN[weekIdx]}`;
+  document.getElementById('dialMoonTag').innerHTML =
+    `<svg width="13" height="13" viewBox="0 0 14 14" fill="none" style="flex-shrink:0" aria-label="New Moon">` +
+    `<circle cx="7" cy="7" r="5.2" stroke="#d5dfe9" stroke-width="1.25" stroke-opacity="0.72"/>` +
+    `<path d="M 7,1.8 A 5.2,5.2 0 0 1 7,12.2 A 3.2,5.2 0 0 0 7,1.8 Z" fill="#dce5f0"/>` +
+    `</svg><span>New</span>`;
+
+  const wkRow = document.getElementById('calWeekRow');
+  WEEK_EN.forEach(d => {
+    const el = document.createElement('div');
+    el.className = 'blue-cal-head matte-silver-muted';
+    el.textContent = d;
+    wkRow.appendChild(el);
+  });
+
+  const g = document.getElementById('calGrid');
+  for (let i = 0; i < 2; i++) g.appendChild(document.createElement('div'));
+  for (let d = 1; d <= 31; d++) {
+    const el = document.createElement('div');
+    el.className = 'blue-cal-cell' + (d === FIXED_DAY ? ' active' : '');
+    el.dataset.day = String(d);
+    if (d === FIXED_DAY) {
+      el.appendChild(createCatPawTodaySvg(d));
+    } else {
+      const sp = document.createElement('span');
+      sp.className = 'matte-silver';
+      sp.textContent = String(d);
+      el.appendChild(sp);
+    }
+    g.appendChild(el);
+  }
+})();
+
+// ── Ancient Chinese Water Clock (古代銅壺滴漏 · 十二地支 · 幾時幾刻 · 當前時運) ──
+const SHICHEN_BRANCHES = ['子','丑','寅','卯','辰','巳','午','未','申','酉','戌','亥'];
+const KE_NAMES = ['一刻','二刻','三刻','四刻','五刻','六刻','七刻','八刻'];
+// Traditional Chinese twelve-god names + current Shichen fortune for 丁巳日 (2026-12-09)
+const TIANSHEN_TC = {
+  '青龙': '青龍', '明堂': '明堂', '天刑': '天刑', '朱雀': '朱雀',
+  '金匮': '金匱', '天德': '天德', '白虎': '白虎', '玉堂': '玉堂',
+  '天牢': '天牢', '玄武': '玄武', '司命': '司命', '勾陈': '勾陳',
 };
-function tween(ms, fn, ez = ease.inOutCubic) {
-  return new Promise(res => { const t0 = performance.now();
-    const f = now => { const t = Math.min(1, (now - t0) / ms); fn(ez(t), t); t < 1 ? requestAnimationFrame(f) : res(); };
-    requestAnimationFrame(f); });
+const SHICHEN_FORTUNE_FALLBACK = [
+  '白虎凶時', '玉堂吉時', '天牢凶時', '玄武凶時',
+  '司命吉時', '勾陳凶時', '青龍吉時', '明堂吉時',
+  '天刑凶時', '朱雀凶時', '金匱吉時', '天德吉時',
+];
+
+function getCurrentShichenFortune(shichenIdx) {
+  try {
+    if (window.Solar) {
+      const times = window.Solar.fromYmd(2026, 12, 9).getLunar().getTimes();
+      const targetZhi = SHICHEN_BRANCHES[shichenIdx];
+      const match = times.find(t => t.getZhi && t.getZhi() === targetZhi);
+      if (match) {
+        const god = TIANSHEN_TC[match.getTianShen()] || match.getTianShen();
+        const luck = match.getTianShenLuck() === '吉' ? '吉時' : '凶時';
+        return `${god}${luck}`;
+      }
+    }
+  } catch (_) {}
+  return SHICHEN_FORTUNE_FALLBACK[shichenIdx] || '黃道吉時';
+}
+
+function buildAndUpdateWaterClock() {
+  const svg = document.getElementById('waterClockSvg');
+  if (!svg) return;
+  const now = new Date();
+  const h = now.getHours();
+  const m = now.getMinutes();
+  const minsSinceZi = ((h + 1) % 24) * 60 + m;
+  const shichenIdx = Math.floor(minsSinceZi / 120);
+  const minsIntoShichen = minsSinceZi % 120;
+  const keIdx = Math.min(7, Math.floor(minsIntoShichen / 15));
+  const dayFrac = minsSinceZi / 1440;
+
+  const shikeLabel = `${SHICHEN_BRANCHES[shichenIdx]}時${KE_NAMES[keIdx]}`;
+  const shikeEl = document.getElementById('wcShikeText');
+  if (shikeEl) shikeEl.textContent = shikeLabel;
+  const subEl = document.getElementById('wcSubText');
+  if (subEl) subEl.textContent = getCurrentShichenFortune(shichenIdx);
+
+  const cavityTop = 104, cavityBot = 284, cavityH = cavityBot - cavityTop;
+  const waterY = cavityBot - Math.max(0.05, Math.min(0.96, dayFrac)) * cavityH;
+  const waterH = cavityBot - waterY;
+
+  svg.innerHTML = '';
+  const defs = svgEl('defs');
+  const clip = svgEl('clipPath', { id: 'wcJarClip' });
+  clip.appendChild(svgEl('rect', { x: 18, y: 102, width: 52, height: 182, rx: 4 }));
+  defs.appendChild(clip);
+  svg.appendChild(defs);
+
+  const upper = svgEl('g', { stroke: '#e8cc7c', 'stroke-width': '1.6', fill: 'none', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' });
+  upper.appendChild(svgEl('circle', { cx: 44, cy: 8.5, r: 2.5, fill: '#e8cc7c', stroke: 'none' }));
+  upper.appendChild(svgEl('path', { d: 'M 25,16 Q 44,9 63,16' }));
+  upper.appendChild(svgEl('path', { d: 'M 23,18 L 65,18 L 61,44 Q 58,50 49,51 L 39,51 Q 30,50 27,44 Z', fill: 'rgba(232,204,124,0.11)' }));
+  upper.appendChild(svgEl('path', { d: 'M 26,27 Q 35,23 44,27 Q 53,31 62,27', 'stroke-width': '1.05', 'stroke-opacity': '0.72' }));
+  upper.appendChild(svgEl('path', { d: 'M 28,37 L 60,37', 'stroke-width': '0.9', 'stroke-opacity': '0.52' }));
+  upper.appendChild(svgEl('path', { d: 'M 41.5,51 L 41.5,57 L 46.5,57 L 46.5,51', fill: '#e8cc7c', 'fill-opacity': '0.25' }));
+  upper.appendChild(svgEl('path', { d: 'M 20,20 C 12,24 12,86 15,98', 'stroke-width': '1.1', 'stroke-opacity': '0.58' }));
+  upper.appendChild(svgEl('path', { d: 'M 68,20 C 76,24 76,86 73,98', 'stroke-width': '1.1', 'stroke-opacity': '0.58' }));
+  svg.appendChild(upper);
+
+  svg.appendChild(svgEl('line', {
+    x1: 44, y1: 59, x2: 44, y2: 96,
+    stroke: '#e8cc7c', 'stroke-width': '0.7', 'stroke-opacity': '0.28', 'stroke-dasharray': '2 4'
+  }));
+  svg.appendChild(svgEl('path', {
+    class: 'wc-drop',
+    d: 'M 44,58 C 44,58 47.2,63.2 47.2,65.4 A 3.2,3.2 0 1 1 40.8,65.4 C 40.8,63.2 44,58 44,58 Z',
+    fill: '#ebd082'
+  }));
+
+  const jar = svgEl('g');
+  const waterGroup = svgEl('g', { 'clip-path': 'url(#wcJarClip)' });
+  waterGroup.appendChild(svgEl('rect', {
+    x: 18, y: waterY.toFixed(1), width: 52, height: (waterH + 4).toFixed(1),
+    fill: '#e8cc7c', 'fill-opacity': '0.26'
+  }));
+  for (let wy = Math.ceil(waterY / 16) * 16 + 8; wy < cavityBot - 4; wy += 16) {
+    waterGroup.appendChild(svgEl('line', {
+      x1: 23, y1: wy, x2: 65, y2: wy,
+      stroke: '#e8cc7c', 'stroke-width': '0.75', 'stroke-opacity': '0.32'
+    }));
+  }
+  waterGroup.appendChild(svgEl('path', {
+    d: `M 18,${waterY.toFixed(1)} Q 31,${(waterY - 2.2).toFixed(1)} 44,${waterY.toFixed(1)} Q 57,${(waterY + 2.2).toFixed(1)} 70,${waterY.toFixed(1)}`,
+    stroke: '#f0d88d', 'stroke-width': '1.9', fill: 'none'
+  }));
+  waterGroup.appendChild(svgEl('ellipse', {
+    class: 'wc-ripple',
+    cx: 44, cy: waterY.toFixed(1), rx: 11, ry: 2.2,
+    stroke: '#f0d88d', 'stroke-width': '1.1', fill: 'none'
+  }));
+  jar.appendChild(waterGroup);
+
+  const rodTop = Math.max(70, waterY - 38);
+  jar.appendChild(svgEl('line', {
+    x1: 44, y1: rodTop.toFixed(1), x2: 44, y2: (cavityBot - 6),
+    stroke: '#e8cc7c', 'stroke-width': '1.6', 'stroke-opacity': '0.88'
+  }));
+  jar.appendChild(svgEl('path', {
+    d: `M 44,${(rodTop - 7).toFixed(1)} C 47,${(rodTop - 3).toFixed(1)} 47,${(rodTop + 1).toFixed(1)} 44,${(rodTop + 2).toFixed(1)} C 41,${(rodTop + 1).toFixed(1)} 41,${(rodTop - 3).toFixed(1)} 44,${(rodTop - 7).toFixed(1)} Z`,
+    fill: '#e8cc7c'
+  }));
+  jar.appendChild(svgEl('rect', {
+    x: 34, y: (waterY - 2.5).toFixed(1), width: 20, height: 5, rx: 2,
+    fill: '#dfc06a', stroke: '#9e291c', 'stroke-width': '0.7'
+  }));
+
+  jar.appendChild(svgEl('path', {
+    d: 'M 14,96 L 74,96 L 71,102 L 71,284 Q 71,289 65,289 L 23,289 Q 17,289 17,284 L 17,102 Z',
+    stroke: '#e8cc7c', 'stroke-width': '1.8', fill: 'none', 'stroke-linejoin': 'round'
+  }));
+  jar.appendChild(svgEl('line', { x1: 17, y1: 103, x2: 71, y2: 103, stroke: '#e8cc7c', 'stroke-width': '1', 'stroke-opacity': '0.6' }));
+  jar.appendChild(svgEl('circle', { cx: 12.5, cy: 136, r: 4, stroke: '#e8cc7c', 'stroke-width': '1.3', fill: 'none' }));
+  jar.appendChild(svgEl('circle', { cx: 75.5, cy: 136, r: 4, stroke: '#e8cc7c', 'stroke-width': '1.3', fill: 'none' }));
+  jar.appendChild(svgEl('path', {
+    d: 'M 21,289 L 17,298 L 71,298 L 67,289 M 27,298 L 27,293 M 61,298 L 61,293',
+    stroke: '#e8cc7c', 'stroke-width': '1.6', fill: 'none', 'stroke-linecap': 'round', 'stroke-linejoin': 'round'
+  }));
+  svg.appendChild(jar);
+
+  const scale = svgEl('g');
+  scale.appendChild(svgEl('path', {
+    d: `M 71,${waterY.toFixed(1)} L 79,${(waterY - 3.2).toFixed(1)} L 79,${(waterY + 3.2).toFixed(1)} Z`,
+    fill: '#f0d88d'
+  }));
+
+  for (let i = 0; i < 12; i++) {
+    const cy = cavityBot - (i + 0.5) * (cavityH / 12);
+    const isNow = (i === shichenIdx);
+    scale.appendChild(svgEl('line', {
+      x1: 65, y1: cy.toFixed(1), x2: 71, y2: cy.toFixed(1),
+      stroke: '#e8cc7c', 'stroke-width': isNow ? '1.8' : '1.0', 'stroke-opacity': isNow ? '1' : '0.62'
+    }));
+    if (isNow) {
+      scale.appendChild(svgEl('rect', {
+        x: 84, y: (cy - 7.5).toFixed(1), width: 24, height: 15, rx: 2,
+        fill: '#dfc06a'
+      }));
+      scale.appendChild(svgEl('text', {
+        x: 96, y: (cy + 0.5).toFixed(1),
+        fill: '#9e291c', 'font-family': "'MiaoliBrush', serif",
+        'font-size': '13.5', 'font-weight': '800',
+        'text-anchor': 'middle', 'dominant-baseline': 'central'
+      }, SHICHEN_BRANCHES[i]));
+    } else {
+      scale.appendChild(svgEl('text', {
+        x: 96, y: (cy + 0.5).toFixed(1),
+        fill: '#e8cc7c', 'fill-opacity': '0.78',
+        'font-family': "'MiaoliBrush', serif",
+        'font-size': '12', 'font-weight': '700',
+        'text-anchor': 'middle', 'dominant-baseline': 'central'
+      }, SHICHEN_BRANCHES[i]));
+    }
+  }
+  svg.appendChild(scale);
+}
+
+buildAndUpdateWaterClock();
+setInterval(buildAndUpdateWaterClock, 15000);
+
+// ── 60fps GPU Marauder's Map Engine (WebGL Shader for Stage 2 Art + Pre-Baked Static feImage for UI) ──
+window.__lastInkFps = 60;
+
+function makeNoiseDataUrl(outW, outH, genW, genH, freq, octaves, seed, contrast = 1.0) {
+  // Generate noise at compact genW x genH, then smoothly upscale to exact outW x outH
+  // so WKWebView <feImage> intrinsic pixel dimensions ALWAYS cover the entire filtered element!
+  const small = document.createElement('canvas');
+  small.width = genW; small.height = genH;
+  const sctx = small.getContext('2d');
+  const img = sctx.createImageData(genW, genH);
+  const data = img.data;
+  function hash(ix, iy) {
+    const n = Math.sin(ix * 127.1 + iy * 311.7 + seed * 74.7) * 43758.5453123;
+    return n - Math.floor(n);
+  }
+  function vnoise(x, y) {
+    const ix = Math.floor(x), iy = Math.floor(y);
+    const fx = x - ix, fy = y - iy;
+    const ux = fx * fx * (3 - 2 * fx), uy = fy * fy * (3 - 2 * fy);
+    const a = hash(ix, iy), b = hash(ix + 1, iy);
+    const c0 = hash(ix, iy + 1), d = hash(ix + 1, iy + 1);
+    return a + (b - a) * ux + (c0 - a) * uy + (a - b - c0 + d) * ux * uy;
+  }
+  for (let y = 0; y < genH; y++) {
+    for (let x = 0; x < genW; x++) {
+      let val = 0, amp = 0.5, f = freq, norm = 0;
+      for (let o = 0; o < octaves; o++) {
+        val += amp * vnoise(x * f, y * f);
+        norm += amp; amp *= 0.5; f *= 2.02;
+      }
+      val = Math.max(0, Math.min(1, ((val / norm) - 0.5) * contrast + 0.5));
+      const v = Math.round(val * 255);
+      const idx = (y * genW + x) * 4;
+      data[idx] = v; data[idx + 1] = Math.round(((v * 1.13) % 255)); data[idx + 2] = v; data[idx + 3] = 255;
+    }
+  }
+  sctx.putImageData(img, 0, 0);
+  if (outW === genW && outH === genH) return small.toDataURL('image/png');
+  const full = document.createElement('canvas');
+  full.width = outW; full.height = outH;
+  const fctx = full.getContext('2d');
+  fctx.imageSmoothingEnabled = true;
+  fctx.drawImage(small, 0, 0, outW, outH);
+  return full.toDataURL('image/png');
+}
+
+(function bakeSvgFilterTextures() {
+  const specs = [
+    ['feCloudBlue', 640, 480, 160, 120, 0.045, 4, 11, 1.35],
+    ['feWearBlue',  640, 480, 160, 120, 0.34,  2,  7, 1.25],
+    ['feCloudRed',  640, 480, 160, 120, 0.045, 4, 41, 1.35],
+    ['feWearRed',   640, 480, 160, 120, 0.32,  2, 19, 1.25],
+    ['feCloudMp',   640, 480, 160, 120, 0.055, 4, 53, 1.35],
+    ['feWearMp',    640, 480, 160, 120, 0.35,  2, 29, 1.2],
+  ];
+  for (const [id, ow, oh, gw, gh, fr, oct, sd, ct] of specs) {
+    const el = document.getElementById(id);
+    if (!el) continue;
+    const url = makeNoiseDataUrl(ow, oh, gw, gh, fr, oct, sd, ct);
+    el.setAttribute('href', url);
+    el.setAttributeNS('http://www.w3.org/1999/xlink', 'xlink:href', url);
+  }
+})();
+
+function createGlInkLayer(canvasId, plainSrc, artSrc, seed) {
+  const canvas = document.getElementById(canvasId);
+  const gl = canvas.getContext('webgl', { alpha: true, antialias: false, preserveDrawingBuffer: false });
+  let curT = 0;
+
+  if (!gl) {
+    const ctx2 = canvas.getContext('2d');
+    const imgArt = new Image();
+    imgArt.src = artSrc;
+    return {
+      setT(t) {
+        curT = Math.max(0, Math.min(1, t));
+        ctx2.clearRect(0, 0, canvas.width, canvas.height);
+        if (imgArt.complete && curT > 0.001) {
+          ctx2.globalAlpha = curT;
+          ctx2.drawImage(imgArt, 0, 0, canvas.width, canvas.height);
+          ctx2.globalAlpha = 1;
+        }
+      }
+    };
+  }
+
+  const vsSrc = `
+    attribute vec2 a_pos;
+    varying vec2 v_uv;
+    void main() {
+      v_uv = a_pos * 0.5 + 0.5;
+      gl_Position = vec4(a_pos, 0.0, 1.0);
+    }`;
+  const fsSrc = `
+    precision mediump float;
+    uniform sampler2D u_plain;
+    uniform sampler2D u_art;
+    uniform float u_t;
+    uniform float u_seed;
+    varying vec2 v_uv;
+
+    float hash(vec2 p) {
+      return fract(sin(dot(p, vec2(127.1, 311.7)) + u_seed * 17.3) * 43758.5453123);
+    }
+    float vnoise(vec2 p) {
+      vec2 i = floor(p);
+      vec2 f = fract(p);
+      vec2 u = f * f * (3.0 - 2.0 * f);
+      return mix(
+        mix(hash(i + vec2(0.0, 0.0)), hash(i + vec2(1.0, 0.0)), u.x),
+        mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), u.x),
+        u.y
+      );
+    }
+    float fbm(vec2 p) {
+      float v = 0.0;
+      float a = 0.5;
+      for (int i = 0; i < 4; i++) {
+        v += a * vnoise(p);
+        p *= 2.03;
+        a *= 0.5;
+      }
+      return v;
+    }
+    void main() {
+      vec2 uv = vec2(v_uv.x, 1.0 - v_uv.y);
+      vec4 baseCol = texture2D(u_plain, uv);
+      if (u_t <= 0.001) {
+        gl_FragColor = baseCol;
+        return;
+      }
+      if (u_t >= 0.999) {
+        gl_FragColor = texture2D(u_art, uv);
+        return;
+      }
+      float n1 = fbm(uv * vec2(8.5, 6.4) + vec2(u_seed, u_seed * 0.7));
+      float n2 = fbm(uv * vec2(21.0, 16.0) + vec2(n1 * 1.4));
+      float field = n1 * 0.68 + n2 * 0.32;
+      float spread = pow(1.0 - u_t, 1.45) * 0.0085;
+      vec2 dispUv = clamp(uv + (vec2(n1, n2) - 0.5) * spread, 0.001, 0.999);
+      vec4 artCol = texture2D(u_art, dispUv);
+      float thresh = 1.08 - u_t * 1.26;
+      float alpha = smoothstep(thresh - 0.14, thresh + 0.10, field);
+      gl_FragColor = mix(baseCol, artCol, alpha);
+    }`;
+
+  function compile(type, src) {
+    const sh = gl.createShader(type);
+    gl.shaderSource(sh, src);
+    gl.compileShader(sh);
+    return sh;
+  }
+  const prog = gl.createProgram();
+  gl.attachShader(prog, compile(gl.VERTEX_SHADER, vsSrc));
+  gl.attachShader(prog, compile(gl.FRAGMENT_SHADER, fsSrc));
+  gl.linkProgram(prog);
+  gl.useProgram(prog);
+
+  const buf = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 1,-1, -1,1, -1,1, 1,-1, 1,1]), gl.STATIC_DRAW);
+  const locPos = gl.getAttribLocation(prog, 'a_pos');
+  gl.enableVertexAttribArray(locPos);
+  gl.vertexAttribPointer(locPos, 2, gl.FLOAT, false, 0, 0);
+
+  const uPlain = gl.getUniformLocation(prog, 'u_plain');
+  const uArt   = gl.getUniformLocation(prog, 'u_art');
+  const uT     = gl.getUniformLocation(prog, 'u_t');
+  const uSeed  = gl.getUniformLocation(prog, 'u_seed');
+  gl.uniform1i(uPlain, 0);
+  gl.uniform1i(uArt, 1);
+  gl.uniform1f(uSeed, seed);
+
+  let readyCount = 0;
+  function loadTex(unit, src) {
+    const tex = gl.createTexture();
+    gl.activeTexture(gl.TEXTURE0 + unit);
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => {
+      gl.activeTexture(gl.TEXTURE0 + unit);
+      gl.bindTexture(gl.TEXTURE_2D, tex);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
+      readyCount++;
+      if (readyCount >= 2) draw();
+    };
+    img.src = src;
+    return tex;
+  }
+  loadTex(0, plainSrc);
+  loadTex(1, artSrc);
+
+  function draw() {
+    if (readyCount < 2) return;
+    gl.viewport(0, 0, canvas.width, canvas.height);
+    gl.useProgram(prog);
+    gl.uniform1f(uT, curT);
+    gl.drawArrays(gl.TRIANGLES, 0, 6);
+  }
+  return {
+    setT(t) {
+      curT = Math.max(0, Math.min(1, t));
+      draw();
+    }
+  };
+}
+
+const glArtLayers = {
+  ArtBlue: createGlInkLayer('glBlue', 'media/scroll-blue-plain.jpg', 'media/scroll-blue-constellations.jpg', 11.3),
+  ArtRed:  createGlInkLayer('glRed',  'media/scroll-red-plain.jpg',  'media/scroll-red-pearblossom.jpg',    31.7),
+};
+
+function setMarauderInk(suffix, t) {
+  const u = Math.max(0, Math.min(1, t));
+  if (glArtLayers[suffix]) {
+    glArtLayers[suffix].setT(u);
+    return;
+  }
+  if (suffix === 'MpPaper') {
+    const mpEl = document.getElementById('mpPaper');
+    if (mpEl) {
+      if (u >= 0.999) {
+        mpEl.style.filter = 'none';
+        return;
+      }
+      mpEl.style.filter = 'url(#inkMpPaper)';
+    }
+  }
+  const cm = document.getElementById('cm' + suffix);
+  const dm = document.getElementById('dm' + suffix);
+  if (!cm || !dm) return;
+  const offset = -2.4 + u * 3.55;
+  cm.setAttribute('values', `0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  2.8 0 0 0 ${offset.toFixed(3)}`);
+  const disp = 1.1 + Math.pow(1 - u, 1.5) * 6.2;
+  dm.setAttribute('scale', disp.toFixed(2));
+}
+
+function animateMarauderInk(suffix, fromT, toT, durationMs) {
+  return new Promise(res => {
+    const t0 = performance.now();
+    let frames = 0;
+    function step(now) {
+      frames++;
+      const elapsed = now - t0;
+      const raw = Math.min(1, elapsed / durationMs);
+      const eased = raw < 0.5 ? 2 * raw * raw : 1 - Math.pow(-2 * raw + 2, 2) / 2;
+      setMarauderInk(suffix, fromT + (toT - fromT) * eased);
+      if (raw < 1) requestAnimationFrame(step);
+      else {
+        if (elapsed > 100) window.__lastInkFps = Math.round((frames * 1000) / elapsed);
+        res();
+      }
+    }
+    requestAnimationFrame(step);
+  });
+}
+
+['ArtBlue', 'UiBlue', 'ArtRed', 'UiRed'].forEach(s => setMarauderInk(s, 0));
+
+function loadReady(v, src) {
+  return new Promise(res => {
+    const done = () => res();
+    v.addEventListener('canplay', done, { once: true });
+    v.addEventListener('error', done, { once: true });
+    v.src = src;
+    v.load();
+  });
+}
+function playEnd(v) {
+  return new Promise(res => {
+    let settled = false;
+    const finish = () => { if (!settled) { settled = true; res(); } };
+    try { v.currentTime = 0; } catch (_) {}
+    v.addEventListener('ended', finish, { once: true });
+    v.addEventListener('error', finish, { once: true });
+    const p = v.play();
+    if (p && typeof p.catch === 'function') p.catch(finish);
+  });
 }
 const wait = ms => new Promise(r => setTimeout(r, ms));
 
-/* ══════════════════ 噪声与宣纸 ══════════════════ */
-function rng(seed) { let s = (seed >>> 0) || 1; return () => { s ^= s << 13; s ^= s >>> 17; s ^= s << 5; return (s >>> 0) / 4294967296; }; }
-function valueNoise(w, h, cell, seed) {
-  const r = rng(seed), gw = Math.ceil(w / cell) + 2, gh = Math.ceil(h / cell) + 2, g = new Float32Array(gw * gh);
-  for (let i = 0; i < g.length; i++) g[i] = r();
-  const out = new Float32Array(w * h);
-  for (let y = 0; y < h; y++) { const gy = y / cell, y0 = gy | 0; let fy = gy - y0; fy = fy * fy * (3 - 2 * fy);
-    for (let x = 0; x < w; x++) { const gx = x / cell, x0 = gx | 0; let fx = gx - x0; fx = fx * fx * (3 - 2 * fx);
-      const a = g[y0 * gw + x0], b = g[y0 * gw + x0 + 1], c = g[(y0 + 1) * gw + x0], d = g[(y0 + 1) * gw + x0 + 1];
-      out[y * w + x] = (a + (b - a) * fx) * (1 - fy) + (c + (d - c) * fx) * fy; } }
-  return out;
-}
-function fbm(w, h, seed, base) {
-  const out = new Float32Array(w * h); let amp = 1, tot = 0;
-  for (let o = 0; o < 4; o++) { const n = valueNoise(w, h, Math.max(1, base / (1 << o)), seed + o * 97);
-    for (let i = 0; i < out.length; i++) out[i] += n[i] * amp; tot += amp; amp *= .5; }
-  for (let i = 0; i < out.length; i++) out[i] /= tot;
-  return out;
-}
-function makePaper(W = 640, H = 480, seed = 7) {
-  const c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d');
-  g.fillStyle = '#ecdfbf'; g.fillRect(0, 0, W, H);
-  const img = g.getImageData(0, 0, W, H), d = img.data, r = rng(seed);
-  const lo = fbm(W / 4 | 0, H / 4 | 0, seed, 24), hi = valueNoise(W, H, 3, seed + 5), lw = W / 4 | 0;
-  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-    const i = (y * W + x) * 4, v = lo[(y >> 2) * lw + (x >> 2)], f = hi[y * W + x];
-    const dx = (x - W / 2) / (W / 2), dy = (y - H / 2) / (H / 2), vig = Math.max(0, Math.hypot(dx * .9, dy) - .55) * 34;
-    const k = (v - .5) * 26 + (f - .5) * 7 + (r() - .5) * 5;
-    d[i] += k - vig * .7; d[i + 1] += k * .95 - vig; d[i + 2] += k * .8 - vig * 1.5;
-  }
-  g.putImageData(img, 0, 0);
-  for (let i = 0; i < 900; i++) {
-    const x = r() * W, y = r() * H, l = 3 + r() * 14, a = r() * Math.PI;
-    g.strokeStyle = r() < .55 ? `rgba(122,96,58,${.05 + r() * .08})` : `rgba(255,251,238,${.12 + r() * .2})`;
-    g.lineWidth = .4 + r() * .6; g.beginPath(); g.moveTo(x, y);
-    g.quadraticCurveTo(x + Math.cos(a) * l / 2 + (r() - .5) * 4, y + Math.sin(a) * l / 2 + (r() - .5) * 4, x + Math.cos(a) * l, y + Math.sin(a) * l); g.stroke();
-  }
-  return c.toDataURL('image/jpeg', .92);
-}
+// ── Home Screen Real-Time 60fps 2.5D 34-Joint WebGL Cat Rig (Live2D / Spine Hybrid) ──
+const catRig = (homeRigCanvas && window.createCatRig25D)
+  ? window.createCatRig25D(homeRigCanvas, { baseUrl: 'media/rig/' })
+  : null;
+window.__catRig = catRig;
 
-/* ══════════════════ 水墨晕染转场 ══════════════════ */
-const NW = 160, NH = 120;
-const inkFibres = fbm(NW, NH, 11, 22);
-const inkGrain = valueNoise(NW, NH, 3, 23);
-
-function inkSurface() {
-  const canvas = document.createElement('canvas');
-  canvas.width = NW;
-  canvas.height = NH;
-  const context = canvas.getContext('2d');
-  return { canvas, context, image: context.createImageData(NW, NH) };
-}
-
-function smoothInk(value) {
-  const n = Math.min(1, Math.max(0, value));
-  return n * n * (3 - 2 * n);
-}
-
-function paintMask(page, surface) {
-  surface.context.putImageData(surface.image, 0, 0);
-  page.style.maskImage = page.style.webkitMaskImage = `url(${surface.canvas.toDataURL()})`;
-}
-
-async function inkReveal(incoming, outgoing, [ox, oy], ms) {
-  // One arrival map drives both masks. Each pixel loses its old ink first,
-  // exposes the paper underneath the wet edge, then receives the new ink.
-  const arrival = new Float32Array(NW * NH);
-  let first = Infinity, last = -Infinity;
-  for (let i = 0; i < arrival.length; i++) {
-    const dx = ((i % NW + 0.5) / NW - ox) * NW / NH;
-    const dy = (Math.floor(i / NW) + 0.5) / NH - oy;
-    const distance = Math.hypot(dx, dy);
-    const roughness = (inkFibres[i] - 0.5) * 0.46 + (inkGrain[i] - 0.5) * 0.10;
-    const at = distance + roughness * Math.min(1, distance * 7);
-    arrival[i] = at;
-    first = Math.min(first, at);
-    last = Math.max(last, at);
-  }
-  const reveal = inkSurface(), erase = outgoing && inkSurface(), edge = inkSurface();
-  edge.canvas.className = 'rim';
-  edge.canvas.setAttribute('aria-hidden', 'true');
-  APP.appendChild(edge.canvas);
-  const dryDelay = outgoing ? 0.18 : 0.04;
-  const fadeWidth = 0.075;
-  function frame(t) {
-    const front = first + t * (last - first + dryDelay + fadeWidth);
-    for (let i = 0; i < arrival.length; i++) {
-      const d = front - arrival[i];
-      const alpha = i * 4 + 3;
-      const removed = smoothInk(d / 0.055);
-      const revealed = smoothInk((d - dryDelay) / fadeWidth);
-      if (erase) erase.image.data[alpha] = 255 * (1 - removed);
-      reveal.image.data[alpha] = 255 * revealed;
-      // A dense leading edge decays into a pale wash before the new letters appear.
-      const wet = removed * (1 - smoothInk((d - 0.045) / 0.13));
-      edge.image.data[alpha - 3] = 42;
-      edge.image.data[alpha - 2] = 34;
-      edge.image.data[alpha - 1] = 27;
-      edge.image.data[alpha] = 255 * wet * (0.66 + 0.28 * inkGrain[i]) * (1 - revealed);
+if (catRig) {
+  catRig.onReady(() => {
+    catRig.setProp(MODES[modeIdx].id);
+    if (sceneState === 'home' && !busy && !document.hidden) {
+      homeRigCanvas.style.opacity = '1';
+      catRig.start();
     }
-    if (erase) paintMask(outgoing, erase);
-    paintMask(incoming, reveal);
-    edge.context.putImageData(edge.image, 0, 0);
-  }
-  try {
-    frame(0);
-    await tween(ms, frame, t => t);
-  } finally {
-    if (outgoing) {
-      outgoing.classList.remove('on');
-      outgoing.style.maskImage = outgoing.style.webkitMaskImage = '';
+  });
+}
+
+// Gentle interactive life: hover scroll tassels -> pendulum swing + curious gaze; subtle mouse gaze
+const hitBlueBtn = document.getElementById('hitBlue');
+const hitRedBtn  = document.getElementById('hitRed');
+if (hitBlueBtn && catRig) {
+  hitBlueBtn.addEventListener('mouseenter', () => {
+    if (sceneState === 'home' && !busy) {
+      catRig.nudgeTassel('blue', 1.15);
+      catRig.setPointerGaze(-0.75, -0.65);
     }
-    incoming.style.maskImage = incoming.style.webkitMaskImage = '';
-    edge.canvas.remove();
+  });
+}
+if (hitRedBtn && catRig) {
+  hitRedBtn.addEventListener('mouseenter', () => {
+    if (sceneState === 'home' && !busy) {
+      catRig.nudgeTassel('red', -1.15);
+      catRig.setPointerGaze(0.75, -0.65);
+    }
+  });
+}
+if (homeStage && catRig) {
+  homeStage.addEventListener('mousemove', e => {
+    if (sceneState !== 'home' || busy) return;
+    const r = homeStage.getBoundingClientRect();
+    const nx = ((e.clientX - r.left) / r.width) * 2 - 1;
+    const ny = ((e.clientY - r.top) / r.height) * 2 - 1;
+    catRig.setPointerGaze(nx, ny);
+  });
+}
+
+async function pauseRigForTransition() {
+  if (!catRig) return;
+  await catRig.easeToNeutral();
+  catRig.pause();
+  homeRigCanvas.style.opacity = '0';
+}
+
+function resumeHomeRig() {
+  if (!catRig) return;
+  if (sceneState !== 'home' || busy || document.hidden) return;
+  catRig.setProp(MODES[modeIdx].id);
+  if (catRig.isReady()) {
+    homeRigCanvas.style.opacity = '1';
+    catRig.start();
   }
 }
 
-/* ══════════════════ 屏幕框架 ══════════════════ */
-const APP = $('#app');
-const S = {};           // id -> screen object
-let cur = null, busy = false;
-function mkScreen(id, obj) { const el = document.createElement('div'); el.className = 'scr'; el.dataset.id = id; APP.appendChild(el); obj.el = el; obj.id = id; S[id] = obj; return obj; }
-function hdr(title, seal, right) { return `<div class="hdr"><div class="ttl"><span class="mini-seal">${seal}</span>${title}</div><div>${right || ''}</div></div>`; }
-async function go(id, origin = [.5, .5], ms = 900) {
-  if (busy) return; const to = S[id]; if (!to || to === cur) return; busy = true;
-  const from = cur;
-  to.render && to.render();
-  to.el.classList.add('on'); to.el.style.zIndex = 5;
-  if (from && from !== to) from.el.style.zIndex = 1;
-  const enter = to.enter && to.enter();
-  await inkReveal(to.el, from?.el, origin, from ? ms : 650);
-  from?.leave?.();
-  to.el.style.zIndex = 2; cur = to; busy = false;
-  await enter;
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) {
+    if (catRig) catRig.pause();
+  } else if (sceneState === 'home' && !busy) {
+    resumeHomeRig();
+  }
+});
+
+// ── 60fps Continuous Hardware-Decoded Waving Lucky Cat Video Loop ──
+function startLuckyCatWave() {
+  const el = document.getElementById('redLuckyCat');
+  if (!el) return;
+  try { el.currentTime = 0; } catch (_) {}
+  el.classList.add('active');
+  const p = el.play();
+  if (p && typeof p.catch === 'function') p.catch(() => {});
 }
-async function redraw(origin, ms = 700) {
-  if (busy || !cur) return;
+
+function stopLuckyCatWave(hide = true) {
+  const el = document.getElementById('redLuckyCat');
+  if (!el) return;
+  if (hide) el.classList.remove('active');
+  try { el.pause(); } catch (_) {}
+}
+
+// ── L2 / R2: 60fps Hand-Drawn Tassel-Pull Push-In -> GPU Marauder's Map Fractal Ink-Bleed ──
+async function openScroll(color) {
+  if (busy) return;
+  if (sceneState === 'topdown') return;
+  const targetState = color === 'blue' ? 'blueScroll' : 'redScroll';
+  if (sceneState === targetState) return closeScroll();
+  if (sceneState === 'blueScroll' || sceneState === 'redScroll') return;
   busy = true;
-  const previous = cur.el;
-  // Retain the actual old DOM so its entrance animations do not restart during erasure.
-  cur.el = previous.cloneNode(false);
-  previous.after(cur.el);
-  previous.style.zIndex = 1;
-  cur.el.style.zIndex = 5;
-  try {
-    cur.render();
-    await inkReveal(cur.el, previous, origin, ms);
-  } finally {
-    previous.remove();
-    cur.el.style.zIndex = 2;
-    busy = false;
+  await pauseRigForTransition();
+  const target = color === 'blue' ? fsBlue : fsRed;
+  const cap = color === 'blue' ? 'Blue' : 'Red';
+  setMarauderInk('Art' + cap, 0);
+  setMarauderInk('Ui' + cap, 0);
+  if (color === 'red') stopLuckyCatWave(true);
+  target.classList.remove('open');
+
+  await loadReady(scrollAnimV, `media/scroll-${color}-pull.mp4`);
+  scrollAnimV.style.opacity = '1';
+  await playEnd(scrollAnimV);
+
+  target.classList.add('open');
+  await wait(30);
+  scrollAnimV.style.opacity = '0';
+
+  const pArt = animateMarauderInk('Art' + cap, 0, 1, 960);
+  await wait(300);
+  if (color === 'red') startLuckyCatWave();
+  const pUi = animateMarauderInk('Ui' + cap, 0, 1, 860);
+  await Promise.all([pArt, pUi]);
+
+  if (color === 'red') {
+    buildAndUpdateWaterClock();
+    const petals = document.getElementById('redPetalsLayer');
+    if (petals) petals.classList.add('active');
   }
-  cur.after?.();
-}
-function centerOf(el) { const a = APP.getBoundingClientRect(), b = el.getBoundingClientRect(); const sc = a.width / 640;
-  return [((b.left + b.width / 2) - a.left) / sc / 640, ((b.top + b.height / 2) - a.top) / sc / 480]; }
-function press(b) {
-  if (busy || !cur) return;
-  if (b === 'b' && cur.id === 'welcome') return window.ipc?.postMessage('close');
-  if (b === 'b' && cur.id === 'home') return go('welcome');
-  cur.key && cur.key(b);
+
+  sceneState = targetState;
+  busy = false;
 }
 
-/* ══════════════════ 时间 ══════════════════ */
-const NOW = new Date();
-const hourZhiIdx = h => Math.floor(((h + 1) % 24) / 2);
-const fmtTimes = l => l.getTimes().slice(0, 12);
+async function closeScroll() {
+  if (busy) return;
+  if (sceneState !== 'blueScroll' && sceneState !== 'redScroll') return;
+  busy = true;
+  const color = sceneState === 'blueScroll' ? 'blue' : 'red';
+  const cap = color === 'blue' ? 'Blue' : 'Red';
+  const target = color === 'blue' ? fsBlue : fsRed;
 
-/* ══════════════════ 首页：老黄历 ══════════════════ */
-const MOUNTAIN = `<svg class="mountain" width="360" height="130" viewBox="0 0 360 130">
-<defs><linearGradient id="mtnG" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1e1a15" stop-opacity=".75"/><stop offset=".55" stop-color="#1e1a15" stop-opacity=".35"/><stop offset="1" stop-color="#1e1a15" stop-opacity="0"/></linearGradient></defs>
-<g filter="url(#soft)">
-<path d="M10 120 Q30 74 56 80 Q74 44 100 58 Q124 24 156 50 Q178 70 202 62 Q230 54 262 86 Q300 112 340 120Z" fill="url(#mtnG)"/>
-<path d="M20 124 Q50 96 80 104 Q110 86 140 100 Q178 84 218 104 Q262 118 320 124Z" fill="url(#mtnG)"/></g></svg>`;
-mkScreen('home', {
-  day: new Date(NOW.getFullYear(), NOW.getMonth(), NOW.getDate()), focus: 0,
-  items: [['命', '四柱八字', 'bazi-in'], ['爻', '六爻', 'liuyao'], ['梅', '梅花易数', 'meihua'], ['遁', '奇门遁甲', 'qimen']],
-  render() {
-    const d = this.day, s = Solar.fromYmd(d.getFullYear(), d.getMonth() + 1, d.getDate()), l = s.getLunar();
-    const pj = l.getPrevJieQi(true), nj = l.getNextJieQi(true);
-    const since = Math.round((d - new Date(pj.getSolar().getYear(), pj.getSolar().getMonth() - 1, pj.getSolar().getDay())) / 864e5);
-    const nowZ = hourZhiIdx(NOW.getHours()), isToday = d.toDateString() === NOW.toDateString();
-    const times = fmtTimes(l).map((t, i) => `<div class="${t.getTianShenLuck() === '吉' ? 'ji' : ''} ${isToday && i === nowZ ? 'now' : ''}"><div class="z">${ZHI[i]}</div><div class="l">${t.getTianShen()}·${t.getTianShenLuck()}</div></div>`).join('');
-    this.el.innerHTML = `
-      <div class="hdr"><div>${cnYear(s.getYear())}年 ${cnCount(s.getMonth())}月 · 星期${s.getWeekInChinese()}</div>
-        <div style="display:flex;align-items:center;gap:8px">${pj.getName()}第${cnCount(since + 1)}日 · ${nj.getName()} ${nj.getSolar().getMonth()}/${nj.getSolar().getDay()}<span class="mini-seal">喵</span></div></div>
-      <div class="hl-date">${MOUNTAIN}<div class="hl-day halo ink-in" style="--d:.05s">${s.getDay()}</div>
-      <div class="hl-gz ink-in" style="--d:.25s">${l.getYearInGanZhiExact()}年 ${l.getMonthInGanZhiExact()}月 ${l.getDayInGanZhiExact()}日<br>属${l.getYearShengXiaoExact()} · ${l.getDayNaYin()}</div>
-      <div class="hl-lunar halo ink-in" style="--d:.15s"><small>农历</small>${cnDateText(l.getMonthInChinese())}月${cnDateText(l.getDayInChinese())}</div></div>
-      <div class="hl-r">
-        <div class="yj ink-in" style="--d:.3s"><div class="s">宜</div><div class="w">${l.getDayYi().slice(0, 12).join(' ')}</div></div>
-        <div class="yj ji ink-in" style="--d:.4s"><div class="s">忌</div><div class="w">${l.getDayJi().slice(0, 12).join(' ')}</div></div>
-        <div class="hl-info ink-in" style="--d:.5s">
-          <div><i>冲煞</i><b>冲${l.getDayChongShengXiao()}</b> ${l.getDayChongGan()}${l.getDayChong()} 煞${l.getDaySha()}</div>
-          <div><i>值神</i><b>${l.getDayTianShen()}</b> ${l.getDayTianShenType()}</div>
-          <div><i>建除</i><b>${l.getZhiXing()}</b>日</div>
-          <div><i>星宿</i><b>${l.getXiu()}${l.getZheng()}${l.getAnimal()}</b> ${l.getXiuLuck()}</div>
-          <div><i>九星</i><b>${l.getDayNineStar().getNumber()}${l.getDayNineStar().getColor()}</b> ${l.getDayNineStar().getWuXing()}</div>
-          <div><i>吉神方位</i>喜${l.getDayPositionXiDesc()} 财${l.getDayPositionCaiDesc()}</div>
-        </div>
-        <div class="hl-pz ink-in" style="--d:.6s">彭祖百忌　${l.getPengZuGan()}　${l.getPengZuZhi()}<br>胎神占方　${l.getDayPositionTai()}　福神 ${l.getDayPositionFuDesc()}</div>
-      </div>
+  if (color === 'red') {
+    stopLuckyCatWave(true);
+    const petals = document.getElementById('redPetalsLayer');
+    if (petals) petals.classList.remove('active');
+  }
 
-      <div class="hours ink-in" style="--d:.55s">${times}</div>
-      <div class="nav">${this.items.map((it, i) => `<button class="it ${i === this.focus ? 'f' : ''}" data-i="${i}"><span class="sq">${it[0]}</span>${it[1]}</button>`).join('')}</div>`;
-  },
-  setFocus(i) { this.focus = (i + 4) % 4; this.el.querySelectorAll('.nav .it').forEach((e, k) => e.classList.toggle('f', k === this.focus)); },
-  key(b) {
-    if (b === 'left') this.setFocus(this.focus - 1);
-    else if (b === 'right') this.setFocus(this.focus + 1);
-    else if (b === 'up' || b === 'down') { this.day = new Date(this.day.getFullYear(), this.day.getMonth(), this.day.getDate() + (b === 'up' ? -1 : 1)); redraw(b === 'up' ? [0, .45] : [1, .45]); }
-    else if (b === 'a') { const it = this.el.querySelector('.nav .it.f .sq'); go(this.items[this.focus][2], centerOf(it)); }
-  },
-});
+  const preload = loadReady(scrollAnimV, `media/scroll-${color}-rollup.mp4`);
+  const pUi = animateMarauderInk('Ui' + cap, 1, 0, 520);
+  await wait(160);
+  const pArt = animateMarauderInk('Art' + cap, 1, 0, 580);
+  await Promise.all([preload, pUi, pArt]);
 
-/* ══════════════════ 八字 ══════════════════ */
-const CITIES = [['北京', 116.4], ['上海', 121.5], ['广州', 113.3], ['成都', 104.1], ['西安', 108.9], ['乌鲁木齐', 87.6], ['哈尔滨', 126.6]];
-function trueSolar(dt, lng) {   // 经度差 + 均时差
-  const start = new Date(dt.getFullYear(), 0, 0), N = Math.floor((dt - start) / 864e5), B = 2 * Math.PI * (N - 81) / 364;
-  const eot = 9.87 * Math.sin(2 * B) - 7.53 * Math.cos(B) - 1.5 * Math.sin(B);
-  return new Date(dt.getTime() + ((lng - 120) * 4 + eot) * 60000);
+  scrollAnimV.style.opacity = '1';
+  target.classList.remove('open');
+  await playEnd(scrollAnimV);
+  scrollAnimV.style.opacity = '0';
+
+  sceneState = 'home';
+  busy = false;
+  resumeHomeRig();
 }
-const BZ = { y: 1992, m: 8, d: 15, h: 9, mi: 30, sex: 1, city: 0 };
-function baziCalc() {
-  const raw = new Date(BZ.y, BZ.m - 1, BZ.d, BZ.h, BZ.mi), ts = trueSolar(raw, CITIES[BZ.city][1]);
-  const l = Solar.fromYmdHms(ts.getFullYear(), ts.getMonth() + 1, ts.getDate(), ts.getHours(), ts.getMinutes(), 0).getLunar();
-  const e = l.getEightChar(), C = ['Year', 'Month', 'Day', 'Time'];
-  e.setSect(1);   // 23:00 换日（晚子时日柱算次日），与 tyme4rs 默认一致
-  const P = C.map(c => ({ gan: e['get' + c + 'Gan'](), zhi: e['get' + c + 'Zhi'](), ssg: c === 'Day' ? (BZ.sex ? '元男' : '元女') : e['get' + c + 'ShiShenGan'](),
-    hide: e['get' + c + 'HideGan'](), ssz: e['get' + c + 'ShiShenZhi'](), nayin: e['get' + c + 'NaYin'](), ds: e['get' + c + 'DiShi'](), kong: e['get' + c + 'XunKong']() }));
-  const yun = e.getYun(BZ.sex), dys = yun.getDaYun().slice(1, 9).map(dy => ({ y: dy.getStartYear(), age: dy.getStartAge(), gz: dy.getGanZhi(), ln: dy.getLiuNian().map(x => [x.getYear(), x.getGanZhi()]) }));
-  // 五行力量：天干各 1；地支按藏干 本/中/余 = .6/.3/.1（两藏干 .7/.3，一藏干 1）；月支整体 ×2
-  const sc = { 木: 0, 火: 0, 土: 0, 金: 0, 水: 0 };
-  P.forEach((p, i) => { sc[WX_G[p.gan]] += 1; const w = p.hide.length === 3 ? [.6, .3, .1] : p.hide.length === 2 ? [.7, .3] : [1];
-    p.hide.forEach((h, k) => sc[WX_G[h]] += w[k] * (i === 1 ? 2 : 1)); });
-  const me = WX_G[P[2].gan], mother = Object.keys(SHENG).find(k => SHENG[k] === me);
-  const tot = Object.values(sc).reduce((a, b) => a + b, 0), ratio = (sc[me] + sc[mother]) / tot;
-  const verdict = ratio >= .55 ? '身强' : ratio >= .45 ? '中和' : '身弱';
-  return { raw, ts, l, P, yun, dys, sc, me, ratio, verdict, tai: e.getTaiYuan(), ming: e.getMingGong(), shen: e.getShenGong() };
-}
-mkScreen('bazi-in', {
-  f: 0,
-  fields: [['年', 'y', 1900, 2100], ['月', 'm', 1, 12], ['日', 'd', 1, 31], ['时', 'h', 0, 23], ['分', 'mi', 0, 59], ['造', 'sex'], ['生地', 'city']],
-  render() {
-    const R = baziCalc();
-    const val = ([, k]) => k === 'sex' ? (BZ.sex ? '乾造' : '坤造') : k === 'city' ? CITIES[BZ.city][0] : k === 'y' ? BZ.y : pad2(BZ[k]);
-    this.el.innerHTML = hdr('生辰', '命', '公历') +
-      `<div class="bi-cols">${this.fields.map((f, i) => `<div class="bi-col c${i} ${i === this.f ? 'f' : ''} ${i >= 5 ? 'w' : ''}"><i>${f[0]}</i><div class="v">${val(f)}</div></div>`).join('')}</div>
-       <div class="bi-prev"><div class="ln">农历 ${cnDateText(R.l.getYearInChinese())}年${cnDateText(R.l.getMonthInChinese())}月${cnDateText(R.l.getDayInChinese())} ${R.l.getTimeZhi()}时 · 真太阳时 ${pad2(R.ts.getHours())}:${pad2(R.ts.getMinutes())}</div>
-       <div class="p">${R.P.map((p, i) => `<div><small>${'年月日时'[i]}柱</small><b>${p.gan}${p.zhi}</b></div>`).join('')}</div></div>
-       <div class="bi-go">起盘</div>`;
-  },
-  key(b) {
-    const f = this.fields[this.f];
-    if (b === 'left' || b === 'right') { this.f = (this.f + (b === 'left' ? -1 : 1) + this.fields.length) % this.fields.length; this.render(); }
-    else if (b === 'up' || b === 'down') { const s = b === 'up' ? 1 : -1;
-      if (f[1] === 'sex') BZ.sex ^= 1; else if (f[1] === 'city') BZ.city = (BZ.city + s + CITIES.length) % CITIES.length;
-      else { const max = f[1] === 'd' ? new Date(BZ.y, BZ.m, 0).getDate() : f[3]; BZ[f[1]] += s; if (BZ[f[1]] > max) BZ[f[1]] = f[2]; if (BZ[f[1]] < f[2]) BZ[f[1]] = max; }
-      if (BZ.d > new Date(BZ.y, BZ.m, 0).getDate()) BZ.d = new Date(BZ.y, BZ.m, 0).getDate();
-      this.render(); }
-    else if (b === 'a') go('bazi-spin', centerOf(this.el.querySelector('.bi-go')));
-    else if (b === 'b') go('home', [.5, .9]);
-  },
-});
 
-const TRI_SYM = { 乾: [1, 1, 1], 兑: [1, 1, 0], 离: [1, 0, 1], 震: [1, 0, 0], 巽: [0, 1, 1], 坎: [0, 1, 0], 艮: [0, 0, 1], 坤: [0, 0, 0] };
-function triGlyph(name, x, y, w = 22, gap = 5, h = 3.2, color = '#1e1a15') {  // bottom line at the bottom
-  const b = TRI_SYM[name]; let s = '';
-  for (let i = 0; i < 3; i++) { const yy = y + (2 - i) * (h + gap);
-    s += b[i] ? `<rect x="${x - w / 2}" y="${yy}" width="${w}" height="${h}" fill="${color}"/>` :
-      `<rect x="${x - w / 2}" y="${yy}" width="${w * .42}" height="${h}" fill="${color}"/><rect x="${x + w * .08}" y="${yy}" width="${w * .42}" height="${h}" fill="${color}"/>`; }
-  return s;
+// ── L1 / R1: 1152x864 Zero-Jump Zero-Occlusion Prop Toss & Fetch ──
+async function switchProp(delta) {
+  if (busy || sceneState !== 'home') return;
+  busy = true;
+  await pauseRigForTransition();
+  const from = MODES[modeIdx];
+  const nextIdx = (modeIdx + delta + MODES.length) % MODES.length;
+  const to = MODES[nextIdx];
+  await Promise.all([
+    loadReady(homeV1, `media/prop-${from.id}-toss.mp4`),
+    loadReady(homeV2, `media/prop-${to.id}-fetch.mp4`),
+  ]);
+  homeV1.style.opacity = '1'; homeV2.style.opacity = '0';
+  await playEnd(homeV1);
+  modeIdx = nextIdx;
+  homePoster.src = to.id === 'compass'
+    ? 'media/home-dual-scrolls.jpg'
+    : `media/home-${to.id}.jpg`;
+  if (catRig) catRig.setProp(to.id);
+  homeV2.style.opacity = '1'; homeV1.style.opacity = '0';
+  await playEnd(homeV2);
+  homeV2.style.opacity = '0';
+  busy = false;
+  resumeHomeRig();
 }
-mkScreen('bazi-spin', {
-  render() {
-    this.R = baziCalc(); const cx = 210, cy = 210;
-    let outer = '', inner = '', tri = '';
-    for (let k = 0; k < 60; k++) { const a = k * 6, g = GAN[k % 10], z = ZHI[k % 12];
-      outer += `<g transform="rotate(${a} ${cx} ${cy})"><text x="${cx}" y="${cy - 178}" text-anchor="middle" font-size="13" style="font-family:var(--brush)">${g}</text><text x="${cx}" y="${cy - 164}" text-anchor="middle" font-size="13" style="font-family:var(--brush)">${z}</text></g>`;
-      outer += `<line x1="${cx}" y1="${cy - 192}" x2="${cx}" y2="${cy - 187}" stroke="#1e1a15" stroke-opacity=".35" transform="rotate(${a + 3} ${cx} ${cy})"/>`; }
-    for (let k = 0; k < 12; k++) inner += `<text x="${cx}" y="${cy - 118}" text-anchor="middle" font-size="22" style="font-family:var(--brush)" transform="rotate(${k * 30} ${cx} ${cy})">${ZHI[k]}</text>`;
-    '乾兑离震巽坎艮坤'.split('').forEach((t, k) => tri += `<g transform="rotate(${k * 45} ${cx} ${cy})">${triGlyph(t, cx, cy - 92, 22, 4, 3)}</g>`);
-    this.el.innerHTML = hdr('起盘', '命', `${this.R.raw.getFullYear()}-${pad2(BZ.m)}-${pad2(BZ.d)} ${pad2(BZ.h)}:${pad2(BZ.mi)} ${BZ.sex ? '乾造' : '坤造'}`) +
-      `<svg class="sp-ring" viewBox="0 0 420 420">
-        <circle cx="${cx}" cy="${cy}" r="200" fill="url(#washG)"/>
-        <circle cx="${cx}" cy="${cy}" r="196" fill="none" stroke="#1e1a15" stroke-width="2.4" filter="url(#brush)"/>
-        <circle cx="${cx}" cy="${cy}" r="152" fill="none" stroke="#1e1a15" stroke-opacity=".5" filter="url(#brush)"/>
-        <circle cx="${cx}" cy="${cy}" r="104" fill="none" stroke="#1e1a15" stroke-opacity=".35"/>
-        <g id="spO" filter="url(#spinblur)">${outer}</g><g id="spI">${inner}</g><g id="spT">${tri}</g>
-        <g id="spC"><circle cx="${cx}" cy="${cy}" r="40" fill="#1e1a15" opacity=".88"/><path d="M${cx} ${cy - 40} a20 20 0 0 1 0 40 a20 20 0 0 0 0 40 a40 40 0 0 1 0 -80" fill="#ecdfbf"/>
-          <circle cx="${cx}" cy="${cy - 20}" r="6" fill="#ecdfbf"/><circle cx="${cx}" cy="${cy + 20}" r="6" fill="#1e1a15"/></g>
-        <path d="M${cx - 9} ${cy - 214} L${cx + 9} ${cy - 214} L${cx} ${cy - 194}Z" fill="#a8352a"/>
-        <rect x="${cx - 17}" y="${cy - 196}" width="34" height="40" rx="6" fill="url(#zhuG)"/>
-      </svg>
-      <div class="sp-col">${this.R.P.map((p, i) => `<div class="p"><i>${'年月日时'[i]}柱</i><b class="halo">${p.gan}${p.zhi}</b></div>`).join('')}</div>`;
-    this.rot = 0; this.skip = false;
-  },
-  async enter() {
-    await wait(250); const O = $('#spO', this.el), I = $('#spI', this.el), T = $('#spT', this.el), blur = $('#spinblurN');
-    const cx = 210, cy = 210;
-    for (let i = 0; i < 4; i++) {
-      if (this.skip || cur !== this && !busy) break;
-      const k = gz60(this.R.P[i].gan + this.R.P[i].zhi), target = -k * 6;
-      let to = target; while (to > this.rot - 360) to -= 360;   // 至少转一整圈，顺时针
-      const from = this.rot; let last = from, lastT = performance.now();
-      await tween(this.skip ? 1 : 850, e => {
-        const r = from + (to - from) * e, now = performance.now(), v = Math.abs(r - last) / Math.max(1, now - lastT); last = r; lastT = now;
-        blur.setAttribute('stdDeviation', Math.min(3.2, v * 1.1).toFixed(2));
-        O.setAttribute('transform', `rotate(${r} ${cx} ${cy})`); I.setAttribute('transform', `rotate(${-r * .5} ${cx} ${cy})`); T.setAttribute('transform', `rotate(${r * .25} ${cx} ${cy})`);
-      }, ease.outQuart);
-      this.rot = to; blur.setAttribute('stdDeviation', 0);
-      this.el.querySelectorAll('.sp-col .p')[i].classList.add('show');
-      await wait(this.skip ? 0 : 260);
-    }
-    if (cur === this) { await wait(this.skip ? 0 : 450); go('bazi', [.82, .5]); }
-  },
-  key(b) { if (b === 'a') { this.skip = true; this.el.querySelectorAll('.sp-col .p').forEach(p => p.classList.add('show')); } else if (b === 'b') go('bazi-in', [.5, .5]); },
-});
 
-function wuxingSVG(R) {
-  const cx = 114, cy = 118, rad = 78, ORDER = ['火', '土', '金', '水', '木'], ang = [-90, -18, 54, 126, 198];
-  const pos = {}; ORDER.forEach((w, i) => pos[w] = [cx + rad * Math.cos(ang[i] * Math.PI / 180), cy + rad * Math.sin(ang[i] * Math.PI / 180)]);
-  const max = Math.max(...Object.values(R.sc)); let s = '';
-  // 克：五角星淡墨虚线
-  ORDER.forEach(w => { const [x1, y1] = pos[w], [x2, y2] = pos[KE[w]]; s += `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="#1e1a15" stroke-opacity=".18" stroke-dasharray="3 4"/>`; });
-  // 生：外圈弧
-  ORDER.forEach(w => { const [x1, y1] = pos[w], [x2, y2] = pos[SHENG[w]];
-    s += `<path d="M${x1} ${y1} A${rad} ${rad} 0 0 1 ${x2} ${y2}" fill="none" stroke="#1e1a15" stroke-opacity=".42" stroke-width="1.6" filter="url(#brush)"/>`; });
-  const tot = Object.values(R.sc).reduce((a, b) => a + b, 0);
-  ORDER.forEach((w, i) => { const [x, y] = pos[w], v = R.sc[w], r = 9 + 19 * Math.sqrt(v / max), col = getComputedStyle(document.documentElement).getPropertyValue({ 木: '--mu', 火: '--huo', 土: '--tu', 金: '--jin', 水: '--shui' }[w]).trim();
-    s += `<g class="ink-in" style="--d:${.4 + i * .09}s"><circle cx="${x}" cy="${y}" r="${r + 6}" fill="${col}" opacity=".10"/><circle cx="${x}" cy="${y}" r="${r}" fill="${col}" opacity=".8" filter="url(#brush)"/>
-      ${w === R.me ? `<circle cx="${x}" cy="${y}" r="${r + 4}" fill="none" stroke="#a8352a" stroke-width="2" filter="url(#brush)"/>` : ''}
-      <text x="${x}" y="${y + 7}" text-anchor="middle" font-size="20" style="font-family:var(--brush)" fill="#f3ead6">${w}</text>
-      <text x="${x}" y="${y + r + 19}" text-anchor="middle" font-size="11" fill="#5d5243">${Math.round(v / tot * 100)}%</text></g>`; });
-  s += `<text x="${cx}" y="${cy + 6}" text-anchor="middle" font-size="12" fill="#8a7c66">生 →</text>`;
-  return `<svg class="bz-side" viewBox="0 0 228 250">${s}</svg>`;
-}
-mkScreen('bazi', {
-  sel: 0,
-  render() {
-    const R = this.R = baziCalc(); const P = R.P, yr = NOW.getFullYear();
-    if (this.sel === undefined || !this.inited) { this.sel = Math.max(0, R.dys.findIndex((d, i) => yr >= d.y && (i === R.dys.length - 1 || yr < R.dys[i + 1].y))); this.inited = true; }
-    const cls = c => WX_CLS[wxOf(c)];
-    const td = (f, day) => P.map((p, i) => `<td class="${i === 2 ? 'day' : ''}">${f(p, i)}</td>`).join('');
-    const dy = R.dys[this.sel];
-    this.el.innerHTML = hdr(`${BZ.sex ? '乾造' : '坤造'} 命盘`, '命', `${R.l.getYearInGanZhi()}年${cnDateText(R.l.getMonthInChinese())}月${cnDateText(R.l.getDayInChinese())} ${R.l.getTimeZhi()}时`) +
-      `<table class="bz-t ink-in" style="--d:.1s">
-        <tr><th></th>${P.map((p, i) => `<td style="color:#8a7c66;font-size:11px;letter-spacing:.2em">${'年月日时'[i]}柱</td>`).join('')}</tr>
-        <tr class="ss"><th>十神</th>${td(p => p.ssg)}</tr>
-        <tr class="big"><th>天干</th>${td(p => `<span class="${cls(p.gan)} halo">${p.gan}</span>`)}</tr>
-        <tr class="big"><th>地支</th>${td(p => `<span class="${cls(p.zhi)} halo">${p.zhi}</span>`)}</tr>
-        <tr class="hd sep"><th>藏干</th>${td(p => p.hide.map((h, k) => `<span><b class="${cls(h)}" style="font-weight:400">${h}</b><em>${p.ssz[k]}</em></span>`).join(''))}</tr>
-        <tr class="sep"><th>纳音</th>${td(p => p.nayin)}</tr>
-        <tr><th>星运</th>${td(p => p.ds)}</tr>
-        <tr><th>空亡</th>${td(p => p.kong)}</tr>
-      </table>
-      ${wuxingSVG(R)}
-      <div class="bz-meta ink-in" style="--d:.6s">日主 <b class="${WX_CLS[R.me]}" style="font:17px var(--brush)">${P[2].gan}${R.me}</b> · 同党 ${Math.round(R.ratio * 100)}% · <b style="font:17px var(--brush);color:var(--zhu)">${R.verdict}</b><br>胎元 ${R.tai} · 命宫 ${R.ming} · 身宫 ${R.shen}</div>
-
-      <div class="dy ink-in" style="--d:.35s">
-        <div class="row"><div class="lab">大运 · ${R.yun.isForward() ? '顺' : '逆'}<br>${cnCount(R.yun.getStartYear())}年${cnCount(R.yun.getStartMonth())}月起运</div>
-          ${R.dys.map((d, i) => `<div class="c ${i === this.sel ? 'sel' : ''} ${yr >= d.y && yr < d.y + 10 ? 'cur' : ''}"><div class="g">${d.gz}</div><small>${cnCount(d.age)}岁</small><small>${d.y}</small></div>`).join('')}</div>
-        <div class="ln-row"><div class="lab">流年</div>${dy.ln.map(([y, g]) => `<span class="${y === yr ? 'now' : ''}" title="${y}">${g}</span>`).join('')}</div>
-      </div>`;
-  },
-  key(b) {
-    if (b === 'left' || b === 'right') { this.sel = Math.max(0, Math.min(this.R.dys.length - 1, this.sel + (b === 'left' ? -1 : 1))); this.render(); this.el.querySelectorAll('.ink-in').forEach(e => e.classList.remove('ink-in')); }
-    else if (b === 'b') { this.inited = false; go('bazi-in', [.1, .5]); }
-  },
-});
-
-/* ══════════════════ 六爻 ══════════════════ */
-const TRI_ORDER = '乾兑离震巽坎艮坤';
-const TRI_WX = { 乾: '金', 兑: '金', 离: '火', 震: '木', 巽: '木', 坎: '水', 艮: '土', 坤: '土' };
-const NAJIA = { 乾: ['甲子', '甲寅', '甲辰', '壬午', '壬申', '壬戌'], 坤: ['乙未', '乙巳', '乙卯', '癸丑', '癸亥', '癸酉'], 震: ['庚子', '庚寅', '庚辰', '庚午', '庚申', '庚戌'], 巽: ['辛丑', '辛亥', '辛酉', '辛未', '辛巳', '辛卯'],
-  坎: ['戊寅', '戊辰', '戊午', '戊申', '戊戌', '戊子'], 离: ['己卯', '己丑', '己亥', '己酉', '己未', '己巳'], 艮: ['丙辰', '丙午', '丙申', '丙戌', '丙子', '丙寅'], 兑: ['丁巳', '丁卯', '丁丑', '丁亥', '丁酉', '丁未'] };
-const GUA_NAME = { 乾: '乾为天 天泽履 天火同人 天雷无妄 天风姤 天水讼 天山遁 天地否', 兑: '泽天夬 兑为泽 泽火革 泽雷随 泽风大过 泽水困 泽山咸 泽地萃', 离: '火天大有 火泽睽 离为火 火雷噬嗑 火风鼎 火水未济 火山旅 火地晋',
-  震: '雷天大壮 雷泽归妹 雷火丰 震为雷 雷风恒 雷水解 雷山小过 雷地豫', 巽: '风天小畜 风泽中孚 风火家人 风雷益 巽为风 风水涣 风山渐 风地观', 坎: '水天需 水泽节 水火既济 水雷屯 水风井 坎为水 水山蹇 水地比',
-  艮: '山天大畜 山泽损 山火贲 山雷颐 山风蛊 山水蒙 艮为山 山地剥', 坤: '地天泰 地泽临 地火明夷 地雷复 地风升 地水师 地山谦 坤为地' };
-const triOf = bits => TRI_ORDER.split('').find(t => TRI_SYM[t].join('') === bits.join(''));
-const guaName = bits => GUA_NAME[triOf(bits.slice(3))].split(' ')[TRI_ORDER.indexOf(triOf(bits.slice(0, 3)))];
-const PALACE = (() => { const m = {};
-  for (const p of TRI_ORDER) { const base = [...TRI_SYM[p], ...TRI_SYM[p]], seq = [];
-    let b = base.slice(); seq.push([b.slice(), 6, '本宫']);
-    for (let i = 0; i < 5; i++) { b[i] ^= 1; seq.push([b.slice(), i + 1, '一二三四五'[i] + '世']); }
-    b[3] ^= 1; seq.push([b.slice(), 4, '游魂']);
-    b = [...TRI_SYM[p], ...b.slice(3)]; seq.push([b.slice(), 3, '归魂']);
-    seq.forEach(([bits, shi, kind]) => m[bits.join('')] = { palace: p, shi, kind }); }
-  return m; })();
-const LIUSHEN = ['青龙', '朱雀', '勾陈', '螣蛇', '白虎', '玄武'];
-const lsStart = g => ({ 甲: 0, 乙: 0, 丙: 1, 丁: 1, 戊: 2, 己: 3, 庚: 4, 辛: 4, 壬: 5, 癸: 5 })[g];
-function liuqin(pw, lw) { return pw === lw ? '兄弟' : SHENG[pw] === lw ? '子孙' : KE[pw] === lw ? '妻财' : KE[lw] === pw ? '官鬼' : '父母'; }
-function najiaOf(bits) { const lo = triOf(bits.slice(0, 3)), up = triOf(bits.slice(3)); return [...NAJIA[lo].slice(0, 3), ...NAJIA[up].slice(3)]; }
-function liuyaoPan(vals, l) {
-  const bits = vals.map(v => v % 2), chg = vals.map(v => v === 9 ? 0 : v === 6 ? 1 : v % 2), moving = vals.map(v => v === 6 || v === 9);
-  const info = PALACE[bits.join('')], pw = TRI_WX[info.palace], nj = najiaOf(bits), dayGan = l.getDayGanExact();
-  const lines = nj.map((gz, i) => ({ gz, wx: WX_Z[gz[1]], lq: liuqin(pw, WX_Z[gz[1]]), ls: LIUSHEN[(lsStart(dayGan) + i) % 6], yang: bits[i], mv: moving[i], v: vals[i] }));
-  const have = new Set(lines.map(x => x.lq)), pure = najiaOf([...TRI_SYM[info.palace], ...TRI_SYM[info.palace]]);
-  pure.forEach((gz, i) => { const q = liuqin(pw, WX_Z[gz[1]]); if (!have.has(q)) lines[i].fu = q + gz; });
-  const anyMv = moving.some(Boolean), bnj = najiaOf(chg);
-  if (anyMv) lines.forEach((x, i) => { if (x.mv) x.bian = { gz: bnj[i], lq: liuqin(pw, WX_Z[bnj[i][1]]), yang: chg[i] }; });
-  return { info, pw, lines, name: guaName(bits), bname: anyMv ? guaName(chg) : '', binfo: anyMv ? PALACE[chg.join('')] : null };
-}
-const coinSVG = side => side ? `<svg width="54" height="54" viewBox="0 0 54 54"><circle cx="27" cy="27" r="24" fill="#3b3226" opacity=".9" filter="url(#brush)"/><circle cx="27" cy="27" r="19" fill="none" stroke="#ecdfbf" stroke-opacity=".35"/>
-  <rect x="21" y="21" width="12" height="12" fill="#ecdfbf"/><path d="M10 27 q4 -6 8 0 M36 27 q4 -6 8 0" stroke="#ecdfbf" stroke-opacity=".5" fill="none"/></svg>` :
-  `<svg width="54" height="54" viewBox="0 0 54 54"><circle cx="27" cy="27" r="24" fill="#5a4a34" opacity=".82" filter="url(#brush)"/><circle cx="27" cy="27" r="19" fill="none" stroke="#ecdfbf" stroke-opacity=".35"/>
-  <rect x="21" y="21" width="12" height="12" fill="#ecdfbf"/><g style="font-family:var(--brush)" font-size="10" fill="#f1e6cf" text-anchor="middle"><text x="27" y="17">周</text><text x="27" y="44">易</text><text x="14" y="31">通</text><text x="40" y="31">宝</text></g></svg>`;
-function lineSVG(yang, w = 190, h = 16) {
-  const body = yang ? `<rect x="0" y="0" width="${w}" height="${h}" rx="3" fill="url(#strokeG)"/>` :
-    `<rect x="0" y="0" width="${w * .43}" height="${h}" rx="3" fill="url(#strokeG)"/><rect x="${w * .57}" y="0" width="${w * .43}" height="${h}" rx="3" fill="url(#strokeG)"/>`;
-  return `<svg width="${w}" height="${h}" filter="url(#brush)" style="transform-origin:left center;animation:drawX .55s cubic-bezier(.3,.7,.2,1) both">${body}</svg>`;
-}
-const styleEl = document.createElement('style'); styleEl.textContent = '@keyframes drawX{0%{transform:scaleX(0);opacity:.2;filter:blur(4px)}100%{transform:scaleX(1);opacity:1;filter:blur(0)}}'; document.head.appendChild(styleEl);
-mkScreen('liuyao', {
-  vals: [], tossing: false, coins: [1, 0, 1],
-  lunar() { const n = new Date(); return Solar.fromYmdHms(n.getFullYear(), n.getMonth() + 1, n.getDate(), n.getHours(), n.getMinutes(), 0).getLunar(); },
-  render() {
-    const l = this.L = this.lunar();
-    this.el.classList.toggle('cast-complete', this.vals.length === 6);
-    const right = this.vals.length < 6 ? `<div class="ly-ask ink-in"><div class="q halo">心中默念所问之事</div>
-        <p style="font-size:13px;margin-top:16px">${l.getYearInGanZhiExact()}年 ${l.getMonthInGanZhiExact()}月 ${l.getDayInGanZhiExact()}日 ${l.getTimeInGanZhi()}时 · 旬空 ${l.getDayXunKongExact()}</p></div>` : this.table();
-    this.el.innerHTML = hdr('六爻', '爻', castStage(this.vals.length)) +
-      `<div class="coins">${this.coins.map(c => `<div class="coin">${coinSVG(c)}<small>${c ? '背' : '字'}</small></div>`).join('')}</div>
-       <div class="lines">${[0, 1, 2, 3, 4, 5].map(i => `<div class="ln" data-i="${i}">${this.vals[i] !== undefined ? lineSVG(this.vals[i] % 2) + `<span class="tag">${this.vals[i] === 9 ? '○' : this.vals[i] === 6 ? '×' : ''}</span>` : `<svg width="190" height="16"><rect width="190" height="16" rx="3" fill="#1e1a15" opacity=".06"/></svg>`}</div>`).join('')}</div>` +
-      right;
-    this.el.querySelectorAll('.ln svg').forEach(s => { if (!s.dataset.fresh) s.style.animation = 'none'; });
-  },
-  table() {
-    const R = liuyaoPan(this.vals, this.L), rows = R.lines.slice().reverse();
-    const ls = (yang, mv) => `<svg width="52" height="10" filter="url(#brushS)">${yang ? '<rect width="52" height="8" y="1" rx="1.5" fill="url(#strokeG)"/>' : '<rect width="22" height="8" y="1" rx="1.5" fill="url(#strokeG)"/><rect x="30" width="22" height="8" y="1" rx="1.5" fill="url(#strokeG)"/>'}</svg>`;
-    return `<div class="ly-head ink-in"><span><b>${R.name}</b> · ${R.info.palace}宫${R.info.kind} · 属${R.pw}</span><span>${R.bname ? `之 <b>${R.bname}</b>` : '静卦'}</span></div>
-      <table class="ly-tab">
-        <tr><th>六神</th><th>伏神</th><th>六亲 纳甲</th><th>卦象</th><th>世应</th><th>${R.bname ? '变卦' : ''}</th></tr>
-        ${rows.map((x, k) => { const i = 5 - k; return `<tr class="ink-in" style="--d:${.15 + k * .08}s">
-          <td class="ls">${x.ls}</td><td class="fu">${x.fu || ''}</td>
-          <td>${x.lq} <b class="${WX_CLS[x.wx]}" style="font:16px var(--brush)">${x.gz}</b><span style="font-size:11px;color:#8a7c66">${x.wx}</span></td>
-          <td class="gl">${ls(x.yang)}<span class="dong"> ${x.v === 9 ? '○' : x.v === 6 ? '×' : ''}</span></td>
-          <td class="sy">${R.info.shi === i + 1 ? '世' : (R.info.shi + 2) % 6 === i ? '应' : ''}</td>
-          <td style="font-size:12px">${x.bian ? `${x.bian.lq} <b class="${WX_CLS[WX_Z[x.bian.gz[1]]]}" style="font:15px var(--brush)">${x.bian.gz}</b>` : ''}</td></tr>`; }).join('')}
-      </table>
-      <div class="ly-foot ink-in" style="--d:.7s">${this.L.getMonthInGanZhiExact()}月建 · ${this.L.getDayInGanZhiExact()}日辰 · 旬空 ${this.L.getDayXunKongExact()}</div>`;
-  },
-  async toss() {
-    if (this.tossing || this.vals.length >= 6) return; this.tossing = true;
-    const res = [0, 1, 2].map(() => Math.random() < .5 ? 1 : 0);   // 1 = 背(3)，0 = 字(2)
-    const coins = [...this.el.querySelectorAll('.coin')];
-    await tween(850, (e, t) => coins.forEach((c, i) => { const tt = Math.max(0, Math.min(1, t * 1.15 - i * .07));
-      const flip = Math.cos(tt * Math.PI * 7), y = -Math.sin(tt * Math.PI) * 52;
-      c.style.transform = `translateY(${y}px) scaleX(${Math.abs(flip) < .08 ? .08 : flip})`;
-      if (tt > .5) { const want = res[i]; if (c.dataset.s != want) { c.dataset.s = want; c.innerHTML = coinSVG(want) + `<small>${want ? '背' : '字'}</small>`; } } }), t => t);
-    coins.forEach(c => c.style.transform = '');
-    this.coins = res; const sum = res.reduce((a, b) => a + (b ? 3 : 2), 0); this.vals.push(sum);
-    const i = this.vals.length - 1, slot = this.el.querySelector(`.ln[data-i="${i}"]`);
-    slot.innerHTML = lineSVG(sum % 2) + `<span class="tag">${sum === 9 ? '○' : sum === 6 ? '×' : ''}</span>`;
-    this.el.querySelector('.hdr div:last-child').textContent = castStage(this.vals.length);
-    await wait(560); this.tossing = false;
-    if (this.vals.length === 6) { await wait(200); if (cur === this && this.vals.length === 6) redraw([.7, .45], 900); }
-  },
-  key(b) {
-    if (b === 'a' && this.vals.length === 6 && !this.tossing) { this.vals = []; redraw([.2, .6]); }
-    else if (b === 'a') this.toss();
-    else if (b === 'b') go('home', [.5, .9]);
-  },
-});
-
-/* ══════════════════ 梅花易数 ══════════════════ */
-const XT_ANGLE = { 乾: 0, 巽: 45, 坎: 90, 艮: 135, 坤: 180, 震: 225, 离: 270, 兑: 315 };
-function meihua(l, hz) {
-  const yz = ZHI.indexOf(l.getYearZhiExact()) + 1, m = Math.abs(l.getMonth()), d = l.getDay(), h = hz + 1;
-  const s1 = yz + m + d, s2 = s1 + h;
-  const up = TRI_ORDER[(s1 % 8 || 8) - 1], lo = TRI_ORDER[(s2 % 8 || 8) - 1], dong = s2 % 6 || 6;
-  const bits = [...TRI_SYM[lo], ...TRI_SYM[up]], bb = bits.slice(); bb[dong - 1] ^= 1;
-  const hu = [...bits.slice(1, 4), ...bits.slice(2, 5)];
-  const tiUp = dong <= 3, ti = tiUp ? up : lo, yong = tiUp ? lo : up, byong = tiUp ? triOf(bb.slice(0, 3)) : triOf(bb.slice(3));
-  return { yz, m, d, h, s1, s2, up, lo, dong, bits, bb, hu, ti, yong, byong, tiUp };
-}
-function judge(ti, other) { const a = TRI_WX[ti], b = TRI_WX[other];
-  return a === b ? ['比和', '吉'] : SHENG[b] === a ? ['用生体', '大吉'] : KE[a] === b ? ['体克用', '小吉'] : SHENG[a] === b ? ['体生用', '泄 · 小凶'] : ['用克体', '凶']; }
-function hexSVG(bits, mark = -1, w = 84) {
-  let s = ''; for (let i = 0; i < 6; i++) { const y = (5 - i) * 15 + 2, col = i === mark ? '#a8352a' : 'url(#strokeG)';
-    s += bits[i] ? `<rect x="0" y="${y}" width="${w}" height="9" rx="2" fill="${col}"/>` : `<rect x="0" y="${y}" width="${w * .42}" height="9" rx="2" fill="${col}"/><rect x="${w * .58}" y="${y}" width="${w * .42}" height="9" rx="2" fill="${col}"/>`; }
-  return `<svg width="${w}" height="94" filter="url(#brushS)">${s}</svg>`;
-}
-mkScreen('meihua', {
-  hz: hourZhiIdx(NOW.getHours()), rot: 0,
-  render() {
-    const l = this.L = Solar.fromYmd(NOW.getFullYear(), NOW.getMonth() + 1, NOW.getDate()).getLunar(); const M = this.M = meihua(l, this.hz);
-    const cx = 135, cy = 135; let ring = '';
-    TRI_ORDER.split('').forEach(t => { const a = XT_ANGLE[t];
-      ring += `<g transform="rotate(${a} ${cx} ${cy})">${triGlyph(t, cx, cy - 104, 26, 4, 3.4)}<g class="lbl" data-a="${a}" transform="rotate(${-(this.rot + a)} ${cx} ${cy - 56})"><text x="${cx}" y="${cy - 60}" text-anchor="middle" style="font-family:var(--brush)" font-size="19">${t}</text><text x="${cx}" y="${cy - 44}" text-anchor="middle" font-size="10" fill="#8a7c66">${cnCount(TRI_ORDER.indexOf(t) + 1)}</text></g>
-        ${t === M.lo ? `<circle cx="${cx}" cy="${cy - 66}" r="17" fill="url(#washG)" stroke="#1e1a15" stroke-opacity=".35" stroke-dasharray="2 3"/>` : ''}</g>`; });
-    const tiTag = (pos) => (pos === 'up') === M.tiUp ? '体' : '用';
-    const [j1, v1] = judge(M.ti, M.yong), [j2] = judge(M.ti, M.byong), hj = [triOf(M.hu.slice(3)), triOf(M.hu.slice(0, 3))].map(t => judge(M.ti, t)[0]);
-    this.el.innerHTML = hdr('梅花易数', '梅', `${ZHI[this.hz]}时`) +
-      `<svg class="mh-ring" viewBox="0 0 270 270"><circle cx="${cx}" cy="${cy}" r="130" fill="url(#washG)"/>
-        <circle cx="${cx}" cy="${cy}" r="122" fill="none" stroke="#1e1a15" stroke-width="2" filter="url(#brush)"/><circle cx="${cx}" cy="${cy}" r="34" fill="none" stroke="#1e1a15" stroke-opacity=".3"/>
-        <g id="mhR" transform="rotate(${this.rot} ${cx} ${cy})">${ring}</g>
-        <text x="${cx}" y="${cy + 9}" text-anchor="middle" style="font-family:var(--brush)" font-size="26">先天</text>
-        <path d="M${cx - 8} ${cy - 134} L${cx + 8} ${cy - 134} L${cx} ${cy - 120}Z" fill="#a8352a"/></svg>
-      <div class="mh-moving ink-in">${['初爻','贰爻','叁爻','肆爻','伍爻','上爻'][M.dong - 1]}动</div>
-      <div class="mh-gua">
-        <div class="mh-g ink-in" style="--d:.1s"><small>本卦</small>${hexSVG(M.bits, M.dong - 1)}<div class="tu">${M.up}${tiTag('up')} · ${M.lo}${tiTag('lo')}</div><div class="n">${guaName(M.bits)}</div></div>
-        <div class="mh-g ink-in" style="--d:.25s"><small>互卦</small>${hexSVG(M.hu)}<div class="tu">${triOf(M.hu.slice(3))} · ${triOf(M.hu.slice(0, 3))}</div><div class="n">${guaName(M.hu)}</div></div>
-        <div class="mh-g ink-in" style="--d:.4s"><small>变卦</small>${hexSVG(M.bb, M.dong - 1)}<div class="tu">${triOf(M.bb.slice(3))} · ${triOf(M.bb.slice(0, 3))}</div><div class="n">${guaName(M.bb)}</div></div>
-      </div>
-      <div class="mh-judge ink-in" style="--d:.55s">
-        <div class="r"><span>体卦</span><b>${M.ti}${TRI_WX[M.ti]}</b></div>
-        <div class="r"><span>本卦 · 用${M.yong}${TRI_WX[M.yong]}</span><b>${j1}</b></div>
-        <div class="r"><span>互卦 · 过程</span><b>${hj.join(' · ')}</b></div>
-        <div class="r"><span>变卦 · 用${M.byong}${TRI_WX[M.byong]}</span><b>${j2}</b></div>
-        <div class="verdict halo" style="color:${v1.includes('凶') ? '#1e1a15' : '#a8352a'}">${v1}</div>
-      </div>`;
-  },
-  async after() { await this.spin(); },
-  async enter() { await wait(150); await this.spin(); },
-  async spin() {
-    const g = $('#mhR', this.el); if (!g) return; const target = -XT_ANGLE[this.M.up];
-    let to = target; while (to > this.rot - 360) to -= 360; const from = this.rot, cx = 135;
-    const lbls = [...g.querySelectorAll('.lbl')];
-    await tween(1100, e => { const r = from + (to - from) * e; g.setAttribute('transform', `rotate(${r} ${cx} ${cx})`);
-      lbls.forEach(L => L.setAttribute('transform', `rotate(${-(r + +L.dataset.a)} ${cx} ${cx - 56})`)); }, ease.outQuart);
-    this.rot = ((to % 360) + 360) % 360;
-  },
-  key(b) {
-    if (b === 'left' || b === 'right') { this.hz = (this.hz + (b === 'left' ? 11 : 1)) % 12; redraw([.7, .3], 650); }
-    else if (b === 'b') go('home', [.5, .9]);
-  },
-});
-
-/* ══════════════════ 奇门遁甲（时家转盘 · 拆补法） ══════════════════ */
-const RING = [1, 8, 3, 4, 9, 2, 7, 6];           // 顺时针：坎 艮 震 巽 离 坤 兑 乾
-const P_ANG = p => (180 + RING.indexOf(p) * 45) % 360;
-const P_NAME = { 1: '坎', 2: '坤', 3: '震', 4: '巽', 5: '中', 6: '乾', 7: '兑', 8: '艮', 9: '离' };
-const STAR = { 1: '蓬', 2: '芮', 3: '冲', 4: '辅', 5: '禽', 6: '心', 7: '柱', 8: '任', 9: '英' };
-const DOOR = { 1: '休', 2: '死', 3: '伤', 4: '杜', 6: '开', 7: '惊', 8: '生', 9: '景' };
-const SHEN = ['值符', '螣蛇', '太阴', '六合', '白虎', '玄武', '九地', '九天'];
-const QIYI = '戊己庚辛壬癸丁丙乙';
-const JU = { 冬至: [1, 7, 4], 小寒: [2, 8, 5], 大寒: [3, 9, 6], 立春: [8, 5, 2], 雨水: [9, 6, 3], 惊蛰: [1, 7, 4], 春分: [3, 9, 6], 清明: [4, 1, 7], 谷雨: [5, 2, 8], 立夏: [4, 1, 7], 小满: [5, 2, 8], 芒种: [6, 3, 9],
-  夏至: [9, 3, 6], 小暑: [8, 2, 5], 大暑: [7, 1, 4], 立秋: [2, 5, 8], 处暑: [1, 4, 7], 白露: [9, 3, 6], 秋分: [7, 1, 4], 寒露: [6, 9, 3], 霜降: [5, 8, 2], 立冬: [6, 9, 3], 小雪: [5, 8, 2], 大雪: [4, 7, 1] };
-const YANG = '冬至小寒大寒立春雨水惊蛰春分清明谷雨立夏小满芒种';
-const JQ_PINYIN = { DONG_ZHI: '冬至', XIAO_HAN: '小寒', DA_HAN: '大寒', LI_CHUN: '立春', YU_SHUI: '雨水', JING_ZHE: '惊蛰', DA_XUE: '大雪' };
-const ZHI_PALACE = { 子: 1, 丑: 8, 寅: 8, 卯: 3, 辰: 4, 巳: 4, 午: 9, 未: 2, 申: 2, 酉: 7, 戌: 6, 亥: 6 };
-function qimen(date, hz) {
-  const hh = hz === 0 ? 0 : hz * 2 - 1;
-  const l = Solar.fromYmdHms(date.getFullYear(), date.getMonth() + 1, date.getDate(), hh, 30, 0).getLunar();
-  let jq = l.getPrevJieQi(false).getName(); jq = JQ_PINYIN[jq] || jq;
-  const day = gz60(l.getDayInGanZhiExact()), fu = day - day % 5, fz = fu % 12;
-  const yuan = [0, 3, 6, 9].includes(fz) ? 0 : [2, 5, 8, 11].includes(fz) ? 1 : 2;
-  const yang = YANG.includes(jq), ju = JU[jq][yuan];
-  const ground = {}; for (let i = 0; i < 9; i++) ground[yang ? (ju - 1 + i) % 9 + 1 : ((ju - 1 - i) % 9 + 9) % 9 + 1] = QIYI[i];
-  const hourGz = l.getTimeInGanZhi(), hk = gz60(hourGz), xun = hk - hk % 10, yi = '戊己庚辛壬癸'[xun / 10];
-  const palOf = g => +Object.keys(ground).find(p => ground[p] === g);
-  const xunP = palOf(yi), starO = xunP === 5 ? 2 : xunP;
-  const hg = hourGz[0] === '甲' ? yi : hourGz[0]; let target = palOf(hg); if (target === 5) target = 2;
-  const sShift = (RING.indexOf(target) - RING.indexOf(starO) + 8) % 8;
-  let dp = xunP; for (let s = 0; s < hk - xun; s++) dp = yang ? dp % 9 + 1 : (dp + 7) % 9 + 1; if (dp === 5) dp = 2;
-  const doorO = starO, dShift = (RING.indexOf(dp) - RING.indexOf(doorO) + 8) % 8;
-  const kz = [(xun % 12 + 10) % 12, (xun % 12 + 11) % 12].map(i => ZHI[i]);
-  const ma = { 申: '寅', 子: '寅', 辰: '寅', 寅: '申', 午: '申', 戌: '申', 巳: '亥', 酉: '亥', 丑: '亥', 亥: '巳', 卯: '巳', 未: '巳' }[hourGz[1]];
-  const pal = {}; RING.forEach(p => pal[p] = {});
-  RING.forEach(p => { const np = RING[(RING.indexOf(p) + sShift) % 8]; pal[np].star = STAR[p] + (p === 2 ? '禽' : ''); pal[np].tian = ground[p] + (p === 2 ? ground[5] : '');
-    pal[RING[(RING.indexOf(p) + dShift) % 8]].door = DOOR[p]; });
-  SHEN.forEach((s, k) => pal[RING[((RING.indexOf(target) + (yang ? k : -k)) % 8 + 8) % 8]].shen = s);
-  return { l, jq, yuan, yang, ju, ground, hourGz, xunGz: gzName(xun), yi, xunP, zhifu: STAR[xunP], zhishi: DOOR[doorO], target, dp, sShift, dShift, kz, ma, pal };
-}
-mkScreen('qimen', {
-  hz: hourZhiIdx(NOW.getHours()), cur: 9, rS: 0, rD: 0, rG: 0, first: true,
-  render() {
-    const Q = this.Q = qimen(NOW, this.hz), cx = 220, cy = 214;
-    const sector = p => { const a = (P_ANG(p) - 90 - 22.5) * Math.PI / 180, b = (P_ANG(p) - 90 + 22.5) * Math.PI / 180, R1 = 196, R0 = 44;
-      return `M${cx + R0 * Math.cos(a)} ${cy + R0 * Math.sin(a)} L${cx + R1 * Math.cos(a)} ${cy + R1 * Math.sin(a)} A${R1} ${R1} 0 0 1 ${cx + R1 * Math.cos(b)} ${cy + R1 * Math.sin(b)} L${cx + R0 * Math.cos(b)} ${cy + R0 * Math.sin(b)} A${R0} ${R0} 0 0 0 ${cx + R0 * Math.cos(a)} ${cy + R0 * Math.sin(a)}Z`; };
-    const at = (ang, r) => [cx + r * Math.sin(ang * Math.PI / 180), cy - r * Math.cos(ang * Math.PI / 180)];
-    let sectors = '', ground = '', stars = '', doors = '', gods = '', spokes = '';
-    RING.forEach(p => { sectors += `<path d="${sector(p)}" data-p="${p}" class="sec" fill="${p === this.cur ? 'rgba(30,26,21,.10)' : 'transparent'}"/>`;
-      const a = P_ANG(p) + 22.5, [x1, y1] = at(a, 44), [x2, y2] = at(a, 196); spokes += `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="#1e1a15" stroke-opacity=".22"/>`;
-      const [gx, gy] = at(P_ANG(p), 66); ground += `<text x="${gx}" y="${gy + 6}" text-anchor="middle" style="font-family:var(--brush)" font-size="18">${Q.ground[p]}</text>`;
-      const [nx, ny] = at(P_ANG(p) - 15, 56); ground += `<text x="${nx}" y="${ny + 4}" text-anchor="middle" font-size="9" fill="#8a7c66">${P_NAME[p]}${cnCount(p)}</text>`;
-      // 星与门挂在“原位”，整环旋转
-      const [sx, sy] = at(P_ANG(p), 140); stars += `<g class="up" data-x="${sx}" data-y="${sy}"><text x="${sx}" y="${sy - 2}" text-anchor="middle" style="font-family:var(--brush)" font-size="${p === 2 ? 17 : 20}">${STAR[p]}${p === 2 ? '禽' : ''}</text>
-        <text x="${sx}" y="${sy + 16}" text-anchor="middle" font-size="13" fill="#a8352a">${Q.ground[p]}${p === 2 ? Q.ground[5] : ''}</text></g>`;
-      const [dx, dy] = at(P_ANG(p), 100); doors += `<g class="up" data-x="${dx}" data-y="${dy}"><text x="${dx}" y="${dy + 7}" text-anchor="middle" style="font-family:var(--brush)" font-size="20" fill="#2d4a5e">${DOOR[p]}</text></g>`; });
-    SHEN.forEach((s, k) => { const [x, y] = at(180 + (Q.yang ? k : -k) * 45, 178); gods += `<g class="up" data-x="${x}" data-y="${y}"><text x="${x}" y="${y + 5}" text-anchor="middle" font-size="12.5" fill="#5d5243">${s}</text></g>`; });
-    const mark = (zz, t) => zz.map(z => { const [x, y] = at(P_ANG(ZHI_PALACE[z]) + (t === '马' ? 14 : -14), 192); return `<text x="${x}" y="${y + 4}" text-anchor="middle" font-size="11" fill="#a8352a">${t}</text>`; }).join('');
-    const pc = Q.pal[this.cur] || {};
-    this.el.innerHTML = hdr('奇门遁甲', '遁', `${ZHI[this.hz]}时`) +
-      `<svg class="qm-plate" viewBox="0 0 440 420">
-        <circle cx="${cx}" cy="${cy}" r="204" fill="url(#washG)"/>
-        <circle cx="${cx}" cy="${cy}" r="196" fill="none" stroke="#1e1a15" stroke-width="2.4" filter="url(#brush)"/>
-        ${sectors}${spokes}
-        <circle cx="${cx}" cy="${cy}" r="160" fill="none" stroke="#1e1a15" stroke-opacity=".28"/>
-        <circle cx="${cx}" cy="${cy}" r="120" fill="none" stroke="#1e1a15" stroke-opacity=".22"/>
-        <circle cx="${cx}" cy="${cy}" r="80" fill="none" stroke="#1e1a15" stroke-opacity=".22"/>
-        <circle cx="${cx}" cy="${cy}" r="44" fill="#1e1a15" opacity=".07"/>
-        <text x="${cx}" y="${cy - 4}" text-anchor="middle" style="font-family:var(--brush)" font-size="20">${Q.ground[5]}</text><text x="${cx}" y="${cy + 16}" text-anchor="middle" font-size="10" fill="#8a7c66">中宫</text>
-        ${ground}
-        <g id="qG">${gods}</g><g id="qS">${stars}</g><g id="qD">${doors}</g>
-        ${mark(Q.kz, '空')}${mark([Q.ma], '马')}
-      </svg>
-      <div class="qm-side">
-        <div class="qm-pillars"><div class="k">四柱</div><div class="big">${Q.l.getYearInGanZhiExact()} ${Q.l.getMonthInGanZhiExact()}<br>${Q.l.getDayInGanZhiExact()} ${Q.hourGz}</div></div>
-        <div class="box"><div class="row"><span>节气</span><b>${Q.jq} · ${'上中下'[Q.yuan]}元</b></div><div class="row"><span>局</span><b style="color:var(--zhu)">${Q.yang ? '阳' : '阴'}遁${cnCount(Q.ju)}局</b></div>
-          <div class="row"><span>旬首</span><b>${Q.xunGz}（${Q.yi}）</b></div><div class="row"><span>值符</span><b>天${Q.zhifu} → ${P_NAME[Q.target]}${cnCount(Q.target)}</b></div>
-          <div class="row"><span>值使</span><b>${Q.zhishi}门 → ${P_NAME[Q.dp]}${cnCount(Q.dp)}</b></div><div class="row"><span>空亡 · 马</span><b>${Q.kz.join('')} · ${Q.ma}</b></div></div>
-        <div class="box"><div class="k">${P_NAME[this.cur]}${cnCount(this.cur)}宫</div>
-          <div class="row"><span>八神</span><b>${pc.shen || ''}</b></div><div class="row"><span>九星</span><b>天${pc.star || ''}</b></div><div class="row"><span>八门</span><b>${pc.door || ''}门</b></div>
-          <div class="row"><span>天盘 / 地盘</span><b>${pc.tian || ''} / ${Q.ground[this.cur]}</b></div></div>
-      </div>`;
-    this.applyRot(this.rS, this.rD, this.rG);
-  },
-  applyRot(rS, rD, rG) { const cx = 220, cy = 214;
-    [['#qS', rS], ['#qD', rD], ['#qG', rG]].forEach(([id, r]) => { const g = $(id, this.el); if (!g) return; g.setAttribute('transform', `rotate(${r} ${cx} ${cy})`);
-      g.querySelectorAll('.up').forEach(u => u.setAttribute('transform', `rotate(${-r} ${u.dataset.x} ${u.dataset.y})`)); }); },
-  async turn() {
-    const Q = this.Q, tS = Q.sShift * 45, tD = Q.dShift * 45, tG = RING.indexOf(Q.target) * 45;
-    const near = (from, to) => { let d = ((to - from) % 360 + 540) % 360 - 180; return from + d; };
-    const f = [this.rS, this.rD, this.rG], t = [near(this.rS, tS), near(this.rD, tD), near(this.rG, tG)];
-    await tween(1500, (e, raw) => { const k = i => ease.inOutCubic(Math.max(0, Math.min(1, (raw * 1.5 - i * .12) / 1.26)));
-      this.applyRot(...[0, 1, 2].map(i => f[i] + (t[i] - f[i]) * k(i))); }, t => t);
-    [this.rS, this.rD, this.rG] = t;
-  },
-  async enter() { this.rS = this.rD = this.rG = 0; this.applyRot(0, 0, 0); await wait(500); await this.turn(); },
-  async after() { await this.turn(); },
-  key(b) {
-    if (b === 'left' || b === 'right') {
-      this.cur = RING[(RING.indexOf(this.cur) + (b === 'left' ? 7 : 1)) % 8];
-      this.render();
-    } else if (b === 'up' || b === 'down') {
-      this.hz = (this.hz + (b === 'up' ? 11 : 1)) % 12;
-      this.render(); this.turn();
-    }
-    else if (b === 'b') go('home', [.5, .9]);
-  },
-});
-
-
-const keys = { ArrowUp:'up', ArrowDown:'down', ArrowLeft:'left', ArrowRight:'right', a:'a', Enter:'a', ' ':'a', b:'b', Escape:'b', Backspace:'b' };
-document.addEventListener('keydown', event => {
-  if (event.metaKey || event.ctrlKey || event.altKey) {
-    if (event.metaKey && ['q','w'].includes(event.key.toLowerCase())) window.ipc?.postMessage('close');
+// ── A / B: Hand-Drawn Nano Banana 48fps Camera Crane-Up / Crane-Down Arcs ──
+async function enterTopdown() {
+  if (busy) return;
+  if (sceneState === 'blueScroll' || sceneState === 'redScroll') return;
+  if (sceneState === 'topdown') {
+    if (MODES[modeIdx].id === 'tarot') drawNextTarot();
+    else if (MODES[modeIdx].id === 'compass') selectMingpanProp(MP_ORDER[mpCursorIdx], true);
     return;
   }
-  if (event.key === 'Enter' && event.target instanceof HTMLButtonElement && event.target.matches(':focus-visible')) return;
-  const action = keys[event.key] || keys[event.key.toLowerCase()];
-  if (action) { event.preventDefault(); if (!event.repeat || ['up','down','left','right'].includes(action)) press(action); }
-});
-APP.addEventListener('click', event => {
-  if (busy || !cur) return;
-  const button = event.target.closest('button');
-  if (!button) return;
-  if (cur.id === 'home' && button.matches('.nav .it')) { cur.setFocus(Number(button.dataset.i)); press('a'); }
-});
-function fit() { APP.style.setProperty('--scale', Math.min(innerWidth / 640, innerHeight / 480)); }
-window.addEventListener('resize', fit);
-fit();
-APP.style.backgroundImage = `url(${makePaper()})`;
-APP.style.backgroundSize = '640px 480px';
-// Play pre-rendered paintings: no real-time interpolation on the handheld.
-// Change reels only between visits, behind the paper transition.
-const welcome = mkScreen('welcome', {
-  visits: 0,
-  render() {
-    this.el.innerHTML = `<button class="visit-cat" aria-label="入座，打开老黄历"><video muted playsinline loop poster="media/cat-idle.jpg"></video></button>`;
-    this.el.firstElementChild.onclick = () => press('a');
-    this.video = this.el.querySelector('video');
-    this.video.muted = true;
-    this.video.src = this.visits++ % 2 ? 'media/cat-lick.mp4' : 'media/cat-idle.mp4';
+  busy = true;
+  await pauseRigForTransition();
+  const mode = MODES[modeIdx];
+  await loadReady(scrollAnimV, `media/camera-${mode.id}-enter.mp4`);
+  scrollAnimV.style.opacity = '1';
+  await playEnd(scrollAnimV);
+  if (mode.id === 'compass') setMarauderInk('MpPaper', 0);
+  document.getElementById(mode.tdId).classList.add('active');
+  await wait(30);
+  scrollAnimV.style.opacity = '0';
+  if (mode.id === 'compass') await animateMarauderInk('MpPaper', 0, 1, 820);
+  sceneState = 'topdown';
+  busy = false;
+}
+
+async function leaveToHome() {
+  if (busy) return;
+  if (sceneState === 'blueScroll' || sceneState === 'redScroll') return closeScroll();
+  if (sceneState !== 'topdown') return;
+  busy = true;
+  const mode = MODES[modeIdx];
+  if (mode.id === 'compass') await animateMarauderInk('MpPaper', 1, 0, 320);
+  await loadReady(scrollAnimV, `media/camera-${mode.id}-leave.mp4`);
+  scrollAnimV.style.opacity = '1';
+  document.getElementById(mode.tdId).classList.remove('active');
+  await playEnd(scrollAnimV);
+  scrollAnimV.style.opacity = '0';
+  sceneState = 'home';
+  busy = false;
+  resumeHomeRig();
+}
+
+// ── Mode 1: Mingpan Desk-Prop Selection + Traditional Chinese Monochrome Brush Marauder's Map Scroll ──
+const MP_ORDER = ['bazi', 'liuyao', 'meihua', 'qimen'];
+let mpActiveKey = 'bazi';
+let mpCursorIdx = 0;
+let mpInkBusy = false;
+
+const MP_DATA = {
+  bazi: {
+    title: '四柱八字 · 丙午冬月申時', sub: '日主丁火',
+    items: [
+      { k: '年柱 劫財', v: '丙午', s: '火旺', tip: '丙午年柱：火氣充沛、性格熱忱直爽，早年行動力強，適合靠創意與人緣打開局面。' },
+      { k: '月柱 正財', v: '庚子', s: '金水', tip: '庚子月柱：金生水潤，做事注重實際與分寸，懂得把想法沉澱為長期積累。' },
+      { k: '日柱 日主', v: '丁巳', s: '燈火', tip: '丁巳日柱：外柔內明、洞察力細膩，遇到複雜問題習慣先冷靜思考再精準出手。' },
+      { k: '時柱 正財', v: '戊申', s: '土金', tip: '戊申時柱：務實穩健，收尾執行力好，越到後期越容易把事情落成可複用的成果。' },
+    ],
+    summary: '五行結構：火三成二 · 金二成四 · 土二成 · 水一成六 · 木八分。宜親近草木閱讀，晨間散步以平衡心氣。'
   },
-  enter() { this.active = true; this.sync(); },
-  leave() { this.active = false; this.video.pause(); },
-  sync() {
-    if (!this.video) return;
-    if (!this.active || document.hidden || reduceCatMotion.matches) this.video.pause();
-    else this.video.play().catch(() => {}); // Poster and entry stay usable if playback is blocked.
+  liuyao: {
+    title: '六爻起卦 · 雷火豐之澤雷隨', sub: '坎宮 · 世五應二',
+    items: [
+      { k: '本卦', v: '雷火豐', s: '明動盛大', tip: '雷火豐：雷電交作、光明盛大，代表當前事務正處勢頭最足、資訊最明朗的階段，宜果斷推進核心目標。' },
+      { k: '動爻', v: '三爻動', s: '兄弟化官', tip: '三爻發動：過程中會有協作磨合或臨時插曲，但只要定好邊界與分工，反而能把阻力轉為助力。' },
+      { k: '變卦', v: '澤雷隨', s: '順勢而行', tip: '澤雷隨：順應節拍、靈活調整，不必執著於最初的單一路徑，順著回饋微調會更省力。' },
+      { k: '用神', v: '父母申', s: '文書吉', tip: '父母爻旺相：利方案定稿、設計交付、學習考證與契約溝通。' },
+    ],
+    summary: '斷語要旨：大勢明亮可行，重在順勢精簡步驟，切忌於細枝末節反覆內耗。'
   },
-  key(b) { if (b === 'a') go('home', [.5, .82]); },
+  meihua: {
+    title: '梅花易數 · 澤火革', sub: '體兌金 · 用離火',
+    items: [
+      { k: '主卦', v: '澤火革', s: '革故鼎新', tip: '澤火革：水火相激而求變，正是推翻舊方案、把體驗升級到新形態的好時機。' },
+      { k: '互卦', v: '天風姤', s: '不期而遇', tip: '天風姤：推進途中容易遇到意外靈感或關鍵好幫手，保持開放接納。' },
+      { k: '變卦', v: '澤山咸', s: '感應共鳴', tip: '澤山咸：結果講究「有感而應」，作品做出來最容易直擊人心、引發共鳴。' },
+      { k: '體用', v: '火剋金', s: '先難後成', tip: '用火剋體金：前期打磨需要花點工夫，熬過淬煉後成色極佳。' },
+    ],
+    summary: '斷語要旨：宜大膽革故升級，前期細細淬煉到位，成器之後自能引發直覺共鳴。'
+  },
+  qimen: {
+    title: '奇門遁甲 · 陰遁七局', sub: '值符天輔 · 值使杜門',
+    items: [
+      { k: '離九宮', v: '天輔景', s: '文昌顯象', tip: '離九宮值符天輔配景門：極利視覺設計、品牌展示、畫稿呈現與創意提案，作品容易一眼出彩。' },
+      { k: '坤二宮', v: '杜門辛', s: '專注閉關', tip: '值使落坤二杜門：適合安靜專注打磨核心技術細節，先做扎實再對外發布。' },
+      { k: '乾六宮', v: '開門丙', s: '順遂開啟', tip: '乾六宮見開門：對外合作、發布上線或開啟新階段都很順暢。' },
+      { k: '馬星', v: '寅馬動', s: '推進加速', tip: '驛馬在寅：事情不會停滯太久，很快就會迎來下一波推進節奏。' },
+    ],
+    summary: '斷語要旨：離九文昌顯象，坤二靜心打磨，正合先精修原型而後驚豔亮相之局。'
+  }
+};
+
+function renderMingpanContent(key) {
+  const d = MP_DATA[key];
+  const box = document.getElementById('mpPaper');
+  box.innerHTML = `
+    <div>
+      <div class="mp-title">
+        <span class="mp-title-main">${d.title}</span>
+        <span class="mp-title-sub">${d.sub}</span>
+      </div>
+      <div class="mp-grid">
+        ${d.items.map((it, idx) => `
+          <div class="hover-node${idx === 0 ? ' focused' : ''}" data-tip="${it.tip}" data-name="${it.v}">
+            <div class="k">${it.k}</div><div class="v">${it.v}</div><div class="s">${it.s}</div>
+          </div>
+        `).join('')}
+      </div>
+    </div>
+    <div class="mp-summary">${d.summary}</div>
+  `;
+  const setTip = el => {
+    box.querySelectorAll('.hover-node').forEach(n => n.classList.remove('focused'));
+    el.classList.add('focused');
+    document.getElementById('mpBadge').textContent = el.dataset.name;
+    document.getElementById('mpExplain').textContent = el.dataset.tip;
+  };
+  box.querySelectorAll('.hover-node').forEach(el => {
+    el.addEventListener('mouseenter', () => setTip(el));
+    el.addEventListener('click', () => setTip(el));
+  });
+  setTip(box.querySelector('.hover-node'));
+}
+
+function updateMpPropCursor(idx) {
+  mpCursorIdx = idx;
+  const key = MP_ORDER[idx];
+  document.querySelectorAll('#tdCompass .mp-prop-btn').forEach(btn => {
+    btn.classList.toggle('cursor-on', btn.dataset.mp === key);
+    btn.classList.toggle('selected', btn.dataset.mp === mpActiveKey);
+  });
+}
+
+async function selectMingpanProp(key, animate = true) {
+  if (mpInkBusy) return;
+  const idx = MP_ORDER.indexOf(key);
+  if (idx >= 0) mpCursorIdx = idx;
+  if (key === mpActiveKey && animate) {
+    updateMpPropCursor(mpCursorIdx);
+    return;
+  }
+  mpActiveKey = key;
+  updateMpPropCursor(mpCursorIdx);
+  if (!animate) {
+    renderMingpanContent(key);
+    return;
+  }
+  mpInkBusy = true;
+  await animateMarauderInk('MpPaper', 1, 0, 280);
+  renderMingpanContent(key);
+  await animateMarauderInk('MpPaper', 0, 1, 760);
+  mpInkBusy = false;
+}
+
+document.querySelectorAll('#tdCompass .mp-prop-btn').forEach((btn, idx) => {
+  btn.addEventListener('mouseenter', () => updateMpPropCursor(idx));
+  btn.addEventListener('click', () => selectMingpanProp(btn.dataset.mp, true));
 });
-const reduceCatMotion = matchMedia('(prefers-reduced-motion: reduce)');
-reduceCatMotion.addEventListener('change', () => welcome.sync());
-document.addEventListener('visibilitychange', () => welcome.sync());
-go('welcome');
+renderMingpanContent('bazi');
+updateMpPropCursor(0);
+
+// ── Mode 2: Crystal Ball Horoscope & Four Elements ──
+const ELEM_TIPS = {
+  fire:  ['火象 · 35%', '行动与灵感引擎：热情、直觉快、敢于率先试错。保持有创造性的目标就能持续发光。'],
+  earth: ['土象 · 28%', '落地与秩序根基：务实、重质感、追求把想法做成拿在手里踏实的作品。'],
+  air:   ['风象 · 22%', '思考与联结天线：善于跨界联想、抽丝剥茧看清结构，也擅长用简洁有趣的体验打动他人。'],
+  water: ['水象 · 15%', '共情与审美感知：对氛围、情绪与细节温度极其敏感；适度留白与独处能快速回血。'],
+};
+function renderOrb(tab) {
+  const box = document.getElementById('orbPaper');
+  if (tab === 'daily') {
+    box.innerHTML = `
+      <div>
+        <div style="font-weight:800;font-size:14px;color:#4a3569;margin-bottom:4px">✨ 今日星象 · 射手座</div>
+        <div style="font-size:11px;color:#6f6457;margin-bottom:8px">2026-12-09 · 朔月新启</div>
+        <div class="bar-row"><span style="width:34px">整体</span><div class="bar-track"><div class="bar-fill" style="width:88%;background:#7c5ca8"></div></div><b>88</b></div>
+        <div class="bar-row"><span style="width:34px">灵感</span><div class="bar-track"><div class="bar-fill" style="width:94%;background:#c97834"></div></div><b>94</b></div>
+        <div class="bar-row"><span style="width:34px">情感</span><div class="bar-track"><div class="bar-fill" style="width:80%;background:#b8526c"></div></div><b>80</b></div>
+        <div class="bar-row"><span style="width:34px">稳健</span><div class="bar-track"><div class="bar-fill" style="width:76%;background:#3c756c"></div></div><b>76</b></div>
+      </div>
+      <div style="font-size:11px;color:#4a3f33;border-top:1px dashed #c8b694;padding-top:6px;"><b>今日关键词：</b>视野打开<br>适合拍板大框架、清理多余枝节，傍晚灵感尤佳。</div>
+    `;
+    document.getElementById('orbBadge').textContent = '当日星座运势';
+    document.getElementById('orbExplain').textContent = '今日太阳与新月同落火象，创意执行力极高；悬停左侧四角火/土/风/水徽记可看详细解读。';
+  } else {
+    box.innerHTML = `
+      <div>
+        <div style="font-weight:800;font-size:13.5px;color:#4a3569;margin-bottom:4px">🌌 本命四象人生分析</div>
+        <div style="font-size:11px;color:#6f6457;margin-bottom:8px">示例生日：1994-12-09 · 太阳射手</div>
+        <div class="bar-row"><span style="width:34px">🔥火</span><div class="bar-track"><div class="bar-fill" style="width:35%;background:#cf5b36"></div></div><b>35%</b></div>
+        <div class="bar-row"><span style="width:34px">⛰土</span><div class="bar-track"><div class="bar-fill" style="width:28%;background:#8b7245"></div></div><b>28%</b></div>
+        <div class="bar-row"><span style="width:34px">🍃风</span><div class="bar-track"><div class="bar-fill" style="width:22%;background:#4e8098"></div></div><b>22%</b></div>
+        <div class="bar-row"><span style="width:34px">💧水</span><div class="bar-track"><div class="bar-fill" style="width:15%;background:#5b5ea6"></div></div><b>15%</b></div>
+      </div>
+      <div style="font-size:11px;color:#4a3f33;border-top:1px dashed #c8b694;padding-top:6px;"><b>人生底色：</b>火土双核驱动——既有探索者的先锋热情，又能沉下心把构想落地成器。</div>
+    `;
+    document.getElementById('orbBadge').textContent = '本命四象';
+    document.getElementById('orbExplain').textContent = '火象(35%)主导行动力，土象(28%)守住品质底线；悬停左侧四角元素徽记查看详细人生剖析。';
+  }
+}
+document.querySelectorAll('#orbSubNav .sub-pill').forEach(b => {
+  b.onclick = () => {
+    document.querySelectorAll('#orbSubNav .sub-pill').forEach(x => x.classList.toggle('active', x === b));
+    renderOrb(b.dataset.orb);
+  };
+});
+document.querySelectorAll('.elem-btn').forEach(btn => {
+  const show = () => {
+    document.querySelectorAll('.elem-btn').forEach(x => x.classList.remove('focused'));
+    btn.classList.add('focused');
+    const [badge, text] = ELEM_TIPS[btn.dataset.elem];
+    document.getElementById('orbBadge').textContent = badge;
+    document.getElementById('orbExplain').textContent = text;
+  };
+  btn.addEventListener('mouseenter', show);
+  btn.addEventListener('click', show);
+});
+renderOrb('daily');
+
+// ── Mode 3: Tarot ──
+const TAROT_DRAWS = [
+  { slot: '现况', name: 'XVII 星星', orient: '正位', tip: '星星正位：你正走在清晰、治愈且充满希望的轨道上，之前的坚持已经开始凝聚成稳定风格。' },
+  { slot: '阻力', name: '圣杯王牌',  orient: '逆位', tip: '圣杯王牌逆位：小心因追求完美而迟迟不愿展示，或把过多元素一次塞进同一屏。' },
+  { slot: '下一步', name: '宝剑六',  orient: '正位', tip: '宝剑六正位：平稳过渡到下一阶段——保留已验证好用的核心体验，轻装航向完整实现。' },
+];
+let tarotCount = 0;
+function renderTarot() {
+  const fan = document.getElementById('tarotFan');
+  const slots = document.getElementById('tarotSlots');
+  fan.innerHTML = '';
+  for (let i = 0; i < 8; i++) {
+    const b = document.createElement('button');
+    b.className = 'fan-card-btn';
+    b.title = '点击或按 A 抽出一张牌';
+    b.onclick = () => drawNextTarot();
+    fan.appendChild(b);
+  }
+  slots.innerHTML = '';
+  TAROT_DRAWS.forEach((c, idx) => {
+    const div = document.createElement('div');
+    const rev = idx < tarotCount;
+    div.className = 'slot-card' + (rev ? ' revealed' : '');
+    div.innerHTML = rev
+      ? `<div style="font-size:10px;color:#8c5620">${c.slot}</div><div style="font-weight:800;font-size:13px;margin:4px 0">${c.name}</div><div style="font-size:10.5px;color:#28595b">${c.orient}</div>`
+      : `<div style="opacity:0.75">${c.slot}</div>`;
+    if (rev) {
+      const show = () => {
+        slots.querySelectorAll('.slot-card').forEach(x => x.classList.remove('focused'));
+        div.classList.add('focused');
+        document.getElementById('tarotBadge').textContent = `${c.slot} · ${c.name}（${c.orient}）`;
+        document.getElementById('tarotExplain').textContent = c.tip;
+      };
+      div.addEventListener('mouseenter', show);
+      div.addEventListener('click', show);
+    }
+    slots.appendChild(div);
+  });
+}
+function drawNextTarot() {
+  if (tarotCount >= 3) return;
+  tarotCount++;
+  renderTarot();
+  const c = TAROT_DRAWS[tarotCount - 1];
+  document.getElementById('tarotBadge').textContent = `${c.slot} · ${c.name}（${c.orient}）`;
+  document.getElementById('tarotExplain').textContent = c.tip;
+}
+document.getElementById('tarotResetBtn').onclick = () => {
+  tarotCount = 0;
+  renderTarot();
+  document.getElementById('tarotBadge').textContent = '塔罗指引';
+  document.getElementById('tarotExplain').textContent = '已重新洗牌！在上方牌扇点选（或按 A）依次抽出 3 张牌。';
+};
+renderTarot();
+
+// ── Unified Action Dispatcher (called by both Native Rust Gamepad `gilrs` and Keyboard!) ──
+function press(action) {
+  if (sceneState === 'topdown' && MODES[modeIdx].id === 'compass') {
+    const row = Math.floor(mpCursorIdx / 2), col = mpCursorIdx % 2;
+    if (action === 'left' || action === 'right') { updateMpPropCursor(row * 2 + (1 - col)); return; }
+    if (action === 'up' || action === 'down') { updateMpPropCursor((1 - row) * 2 + col); return; }
+    if (action === 'a') { selectMingpanProp(MP_ORDER[mpCursorIdx], true); return; }
+  }
+  if (action === 'l2') openScroll('blue');
+  else if (action === 'r2') openScroll('red');
+  else if (action === 'l1') switchProp(-1);
+  else if (action === 'r1') switchProp(1);
+  else if (action === 'left' && sceneState === 'home') switchProp(-1);
+  else if (action === 'right' && sceneState === 'home') switchProp(1);
+  else if (action === 'a') enterTopdown();
+  else if (action === 'b') leaveToHome();
+}
+window.press = press;
+
+document.getElementById('hitBlue').onclick = () => press('l2');
+document.getElementById('hitRed').onclick = () => press('r2');
+
+document.addEventListener('keydown', e => {
+  if (e.metaKey || e.ctrlKey || e.altKey) {
+    if (e.metaKey && ['q', 'w'].includes(e.key.toLowerCase())) {
+      window.ipc?.postMessage('close');
+    }
+    return;
+  }
+  if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
+  const k = e.key.toLowerCase();
+  if (e.key === 'ArrowRight' || k === 'd') { e.preventDefault(); press('right'); }
+  else if (e.key === 'ArrowLeft')          { e.preventDefault(); press('left'); }
+  else if (e.key === 'ArrowDown' || k === 's') { e.preventDefault(); press('down'); }
+  else if (e.key === 'ArrowUp' || k === 'w')   { e.preventDefault(); press('up'); }
+  else if (k === 'z') { e.preventDefault(); press('l2'); }
+  else if (k === 'c') { e.preventDefault(); press('r2'); }
+  else if (k === 'q') { e.preventDefault(); press('l1'); }
+  else if (k === 'e') { e.preventDefault(); press('r1'); }
+  else if (e.key === 'Enter' || k === 'a' || e.key === ' ') { e.preventDefault(); press('a'); }
+  else if (e.key === 'Escape' || k === 'b' || e.key === 'Backspace') { e.preventDefault(); press('b'); }
+});
+
+// Start the real-time 60fps 2.5D multi-joint Home rig immediately on launch
+resumeHomeRig();

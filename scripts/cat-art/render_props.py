@@ -1,17 +1,14 @@
-"""Render dense, zero-deformation 48 fps prop-switching clips (toss + fetch)
-for Yi's three modes:
+"""Render 1152x864 @ 48 fps zero-scale-jump, zero-occlusion prop-switching clips
+(toss + fetch) for Cat Calendar's three modes:
   - compass (命盘 / 罗盘)
   - orb     (水晶球)
   - tarot   (塔罗牌)
 
-Each mode uses dedicated 12-panel small-step sheets for BOTH toss and fetch
-(24 holistic hand-painted keyframes per prop, ~20-35 px per step), interpolated
-with occlusion-gated bidirectional DIS optical flow so heads, ears, spectacles,
-paws, and props stay rigidly intact with zero warping or tearing.
-
-Every toss clip ends on the exact shared under-table pivot frame (SHARED_PIVOT),
-and every fetch clip starts from that same SHARED_PIVOT frame, so pressing L1 or
-R1 seamlessly chains any toss-X -> fetch-Y across all 6 switch directions.
+Every panel is aligned 1:1 to the exact teal tablecloth width (66.3%) and top Y
+(y=751 / 864) of the 1152x864 HD home masters (`home-dual-scrolls.jpg`,
+`home-orb.jpg`, `home-tarot.jpg`), leaving full headroom above the cat's ears
+(ear top ~y=274) so the top dual hanging scrolls (y<216) NEVER occlude the cat
+and switching props produces ZERO cat scale jump!
 
 Usage: python render_props.py OUT_DIR  (e.g. ui/media)
 """
@@ -22,12 +19,22 @@ import cv2 as cv
 import numpy as np
 
 ROOT = Path(__file__).resolve().parent
-W, H, FPS = 640, 480, 48
+ASSETS = ROOT.parent.parent / 'design/miaoli/assets'
+W, H, FPS = 1152, 864, 48
 Y_GRID, X_GRID = np.mgrid[:H, :W].astype(np.float32)
 
 PROPS = ('compass', 'orb', 'tarot')
-TEAL_TOP_Y = 398.0  # Generous headroom above ears + full prop visibility on desk.
-TABLE_FLOW_LOCK = np.clip((TEAL_TOP_Y + 22.0 - Y_GRID) / 20.0, 0.0, 1.0)[:, :, None]
+# Exact tablecloth geometry from 1152x864 home-dual-scrolls.jpg
+DESK_TOP_Y = 751.0
+DESK_WIDTH = 764.0
+DESK_CX = 573.0
+TABLE_FLOW_LOCK = np.clip((DESK_TOP_Y + 24.0 - Y_GRID) / 24.0, 0.0, 1.0)[:, :, None]
+
+_DIS = cv.DISOpticalFlow_create(cv.DISOPTICAL_FLOW_PRESET_MEDIUM)
+_DIS.setFinestScale(1)
+_DIS.setGradientDescentIterations(24)
+_DIS.setPatchSize(12)
+_DIS.setPatchStride(4)
 
 
 def smooth(t):
@@ -45,17 +52,78 @@ def ease_out(t):
     return 1.0 - (1.0 - t) * (1.0 - t)
 
 
-def extract_sheet(path):
-    """Extract 12 panels (4x3) and align every panel to the teal tablecloth flanks."""
+def load_home_masters():
+    masters = {
+        'compass': cv.imread(str(ASSETS / 'home-dual-scrolls.jpg')),
+        'orb':     cv.imread(str(ASSETS / 'home-orb.jpg')),
+        'tarot':   cv.imread(str(ASSETS / 'home-tarot.jpg')),
+    }
+    for k, v in masters.items():
+        assert v is not None and v.shape[:2] == (H, W), f'missing/wrong size home master for {k}'
+    return masters
+
+
+def build_cream_and_scrolls_backdrop(home_compass):
+    """Build a 100% seamless 1152x864 textured warm-parchment backdrop + crisp top dual
+    scrolls directly from home_compass with ZERO vertical brightness seam."""
+    bg = home_compass.copy()
+    # Smoothly interpolate row-by-row between the clean left margin (x=10..125) and
+    # right margin (x=1027..1142), then add back subtle zero-mean watercolor paper grain
+    # sampled from the margins so there is ZERO step or brightness seam anywhere!
+    y0 = 246
+    left_band = home_compass[y0:H, 10:126].astype(np.float32)
+    right_band = home_compass[y0:H, 1026:1142].astype(np.float32)
+    left_edge = left_band[:, -18:, :].mean(axis=1, keepdims=True)    # (H-y0, 1, 3)
+    right_edge = right_band[:, :18, :].mean(axis=1, keepdims=True)   # (H-y0, 1, 3)
+    span_x0, span_x1 = 120, 1032
+    span_w = span_x1 - span_x0
+    t_x = np.linspace(0.0, 1.0, span_w, dtype=np.float32)[None, :, None]
+    base_grad = left_edge * (1.0 - t_x) + right_edge * t_x
+
+    # Extract zero-mean organic watercolor grain from left+right margins (no DC brightness offset!)
+    grain_src = np.concatenate([left_band - cv.GaussianBlur(left_band, (0, 0), 18.0),
+                                (left_band - cv.GaussianBlur(left_band, (0, 0), 18.0))[:, ::-1]], axis=1)
+    reps = (span_w // grain_src.shape[1]) + 2
+    grain_tile = np.tile(grain_src, (1, reps, 1))[:, :span_w]
+    filled = np.clip(base_grad + grain_tile * 0.85, 0, 255)
+
+    # Feather top boundary y0..y0+24 seamlessly into home_compass's upper cream wall
+    by = np.ones((H - y0, 1, 1), dtype=np.float32)
+    by[:24, :, :] = np.linspace(0.0, 1.0, 24, dtype=np.float32)[:, None, None]
+    bx = np.ones((1, span_w, 1), dtype=np.float32)
+    bx[:, :24, :] = np.linspace(0.0, 1.0, 24, dtype=np.float32)[None, :, None]
+    bx[:, -24:, :] = np.linspace(1.0, 0.0, 24, dtype=np.float32)[None, :, None]
+    m = by * bx
+    roi = bg[y0:H, span_x0:span_x1].astype(np.float32)
+    bg[y0:H, span_x0:span_x1] = np.clip(np.rint(roi * (1.0 - m) + filled * m), 0, 255).astype(np.uint8)
+    cream_color = home_compass[200:245, 420:730].mean(axis=(0, 1)).astype(np.uint8)
+    return bg, cream_color
+
+
+def extract_sheet_aligned(path, backdrop, cream_color):
+    """Extract 12 panels (4x3), align each panel 1:1 to the exact desk width (764px)
+    and desk top Y (751px) of home_compass, and key out ONLY the exterior connected
+    pure-white background via flood-fill so the cat's white fur/paws stay 100% solid
+    while 100% of the background matches the warm parchment texture of home_compass."""
     img = cv.imread(str(path))
     if img is None:
         raise FileNotFoundError(path)
     ih, iw = img.shape[:2]
     cw, ch = iw / 4.0, ih / 3.0
+    scroll_mask = np.zeros((H, W), dtype=np.float32)
+    scroll_mask[:224, :] = 1.0
+    scroll_mask = cv.GaussianBlur(scroll_mask, (0, 0), 6.0)[:, :, None]
+
     panels = []
     for r in range(3):
         for c in range(4):
-            cell = img[int(r * ch):int((r + 1) * ch), int(c * cw):int((c + 1) * cw)]
+            y0 = int(round(r * ch)) + 10
+            y1 = int(round((r + 1) * ch)) - 10
+            x0 = int(round(c * cw)) + 10
+            x1 = int(round((c + 1) * cw)) - 10
+            cell = img[y0:y1, x0:x1]
+            ch_c, cw_c = cell.shape[:2]
+
             b = cell[:, :, 0].astype(np.int32)
             g = cell[:, :, 1].astype(np.int32)
             rr = cell[:, :, 2].astype(np.int32)
@@ -63,16 +131,63 @@ def extract_sheet(path):
             ys, xs = np.where(teal)
             cx = 0.5 * (np.percentile(xs, 1) + np.percentile(xs, 99))
             ty = np.percentile(ys, 2)
-            tw = np.percentile(xs, 99) - np.percentile(xs, 1)
+            tw = max(40.0, np.percentile(xs, 99) - np.percentile(xs, 1))
 
-            crop_w = tw * (358.0 / 325.0)
-            crop_h = crop_w * 0.75
-            xa = cx - crop_w / 2.0
-            ya = ty - crop_h * (TEAL_TOP_Y / 480.0)
-            sx, sy = W / crop_w, H / crop_h
-            mat = np.array([[sx, 0.0, -xa * sx], [0.0, sy, -ya * sy]], dtype=np.float32)
-            crop = cv.warpAffine(cell, mat, (W, H), flags=cv.INTER_LANCZOS4, borderMode=cv.BORDER_REPLICATE)
-            panels.append(crop)
+            scale = DESK_WIDTH / tw
+            tx = DESK_CX - cx * scale
+            ty_off = DESK_TOP_Y - ty * scale
+            mat = np.array([[scale, 0.0, tx], [0.0, scale, ty_off]], dtype=np.float32)
+
+            # 1. Measure this cell's own paper-white color from its top corners
+            cell_bg_rgb = np.median(
+                np.concatenate([cell[:12, :20].reshape(-1, 3), cell[:12, -20:].reshape(-1, 3)], axis=0),
+                axis=0
+            ).astype(np.float32)
+
+            # 2. Connected exterior background matte (flood-fill strictly from top/left/right borders!)
+            dist_bg = np.linalg.norm(cell.astype(np.float32) - cell_bg_rgb[None, None, :], axis=2)
+            hsv_s = cv.cvtColor(cell, cv.COLOR_BGR2HSV)[:, :, 1]
+            cand_bg = ((dist_bg < 30.0) & (hsv_s < 32)).astype(np.uint8)
+            cand_bg[int(ty) + 6:, :] = 0
+            padded = np.zeros((ch_c + 2, cw_c + 2), dtype=np.uint8)
+            padded[1:-1, 1:-1] = cand_bg
+            padded[0, :] = 1
+            padded[:int(ty) + 4, 0] = 1
+            padded[:int(ty) + 4, -1] = 1
+            n_lbl, labels = cv.connectedComponents(padded, connectivity=4)
+            ext_bg = (labels[1:-1, 1:-1] == labels[0, 0]).astype(np.float32)
+
+            fg_cell = 1.0 - ext_bg
+            k3 = cv.getStructuringElement(cv.MORPH_ELLIPSE, (3, 3))
+            fg_cell = cv.morphologyEx(fg_cell, cv.MORPH_CLOSE, k3)
+            fg_cell = cv.GaussianBlur(fg_cell, (0, 0), 1.1)
+            fg_cell[:5, :] = 0.0
+            fg_cell[:, :5] = 0.0
+            fg_cell[:, -5:] = 0.0
+
+            warped = cv.warpAffine(
+                cell, mat, (W, H),
+                flags=cv.INTER_LANCZOS4,
+                borderMode=cv.BORDER_REPLICATE,
+            )
+            fg_mask = cv.warpAffine(
+                fg_cell, mat, (W, H),
+                flags=cv.INTER_LINEAR,
+                borderMode=cv.BORDER_CONSTANT,
+                borderValue=0.0,
+            )
+            fg_mask = np.clip(fg_mask, 0.0, 1.0)[:, :, None]
+
+            # Gentle unsharp mask to match 1152x864 ink line crispness
+            blur = cv.GaussianBlur(warped, (0, 0), 1.2)
+            sharp = cv.addWeighted(warped, 1.28, blur, -0.28, 0)
+
+            # Warmth-harmonize slight white-balance difference on the cat's fur fringe against backdrop
+            # Multiply-blend at the semi-transparent fur fringe so wispy hairs sit naturally on warm paper!
+            comp = backdrop.astype(np.float32) * (1.0 - fg_mask) + sharp.astype(np.float32) * fg_mask
+            # Keep crisp top dual scrolls rock-solid overhead (zero occlusion)
+            comp = comp * (1.0 - scroll_mask) + backdrop.astype(np.float32) * scroll_mask
+            panels.append(np.clip(np.rint(comp), 0, 255).astype(np.uint8))
     return panels
 
 
@@ -87,50 +202,47 @@ def align_panels_to(panels, ref_img, mask):
                 ref_gray, cv.cvtColor(p, cv.COLOR_BGR2GRAY),
                 warp, cv.MOTION_TRANSLATION, criteria, inputMask=mask,
             )
-            out.append(cv.warpAffine(
-                p, warp, (W, H),
-                flags=cv.INTER_LINEAR + cv.WARP_INVERSE_MAP,
-                borderMode=cv.BORDER_REPLICATE,
-            ))
+            # Only allow small translation refinements (< 18px)
+            if abs(warp[0, 2]) < 18.0 and abs(warp[1, 2]) < 18.0:
+                p = cv.warpAffine(
+                    p, warp, (W, H),
+                    flags=cv.INTER_LINEAR + cv.WARP_INVERSE_MAP,
+                    borderMode=cv.BORDER_REPLICATE,
+                )
         except cv.error:
-            out.append(p)
+            pass
+        out.append(p)
     return out
 
 
 def load_all_dense_props():
+    masters = load_home_masters()
+    backdrop, cream_color = build_cream_and_scrolls_backdrop(masters['compass'])
+
     flank_mask = np.zeros((H, W), np.uint8)
-    y_t = int(TEAL_TOP_Y) - 10
-    flank_mask[y_t:475, 15:180] = 255
-    flank_mask[y_t:475, 460:625] = 255
+    flank_mask[int(DESK_TOP_Y) - 10:H - 6, 195:390] = 255
+    flank_mask[int(DESK_TOP_Y) - 10:H - 6, 760:950] = 255
 
-    # Canonical reference frame for tablecloth coordinates across all 6 sheets
-    tarot_toss_raw = extract_sheet(ROOT / 'poses/prop-tarot-toss-sheet.jpg')
-    canonical_table_ref = tarot_toss_raw[11]  # Clean empty under-table pivot!
-
+    # Lock all panels directly to the exact teal desk flanks of our 1152x864 HD home master!
     toss = {}
     fetch = {}
     for name in PROPS:
-        t_raw = tarot_toss_raw if name == 'tarot' else extract_sheet(ROOT / f'poses/prop-{name}-toss-sheet.jpg')
-        f_raw = extract_sheet(ROOT / f'poses/prop-{name}-fetch-sheet.jpg')
-        toss[name] = align_panels_to(t_raw, canonical_table_ref, flank_mask)
-        fetch[name] = align_panels_to(f_raw, canonical_table_ref, flank_mask)
+        t_raw = extract_sheet_aligned(ROOT / f'poses/prop-{name}-toss-sheet.jpg', backdrop, cream_color)
+        f_raw = extract_sheet_aligned(ROOT / f'poses/prop-{name}-fetch-sheet.jpg', backdrop, cream_color)
+        toss[name] = align_panels_to(t_raw, masters[name], flank_mask)
+        fetch[name] = align_panels_to(f_raw, masters[name], flank_mask)
+        # Guarantee exact 1152x864 HD home master as frame 0 of toss (0px scale/position jump!)
+        toss[name][0] = masters[name].copy()
 
     shared_pivot = toss['tarot'][11]
-    return toss, fetch, shared_pivot
-
-
-_DIS = cv.DISOpticalFlow_create(cv.DISOPTICAL_FLOW_PRESET_MEDIUM)
-_DIS.setFinestScale(0)
-_DIS.setGradientDescentIterations(30)
-_DIS.setPatchSize(8)
-_DIS.setPatchStride(3)
+    return toss, fetch, shared_pivot, masters
 
 
 def pair_flow(a, b, lock_table=True):
     ga = cv.cvtColor(a, cv.COLOR_BGR2GRAY)
     gb = cv.cvtColor(b, cv.COLOR_BGR2GRAY)
-    fab = cv.GaussianBlur(_DIS.calc(ga, gb, None), (0, 0), 2.5)
-    fba = cv.GaussianBlur(_DIS.calc(gb, ga, None), (0, 0), 2.5)
+    fab = cv.GaussianBlur(_DIS.calc(ga, gb, None), (0, 0), 3.0)
+    fba = cv.GaussianBlur(_DIS.calc(gb, ga, None), (0, 0), 3.0)
     if lock_table:
         fab *= TABLE_FLOW_LOCK
         fba *= TABLE_FLOW_LOCK
@@ -138,11 +250,6 @@ def pair_flow(a, b, lock_table=True):
 
 
 def interp_flow_safe(a, b, fab, fba, t):
-    """Occlusion-gated bidirectional DIS optical-flow interpolation.
-    Coherent regions (rigid head, ears, glasses, paws) get full geometric flow;
-    disoccluded regions (flying prop edge or emerging prop behind cloth) smoothly
-    attenuate unreliable flow so nothing stretches, tears, or doubles.
-    """
     if t <= 0.001:
         return a
     if t >= 0.999:
@@ -155,22 +262,16 @@ def interp_flow_safe(a, b, fab, fba, t):
         vel = 0.5 * (f_ab_s - f_ba_s)
         u_to_a = -t * vel
         u_to_b = (1.0 - t) * vel
-
-    # Forward-backward consistency error detects extreme disocclusions while keeping
-    # clean vertical ear/head silhouettes fully flow-interpolated (no faint ghosting).
     err = np.linalg.norm(f_ab_s + f_ba_s, axis=2)
-    conf = np.clip((34.0 - err) / 18.0, 0.0, 1.0).astype(np.float32)
-    conf = cv.GaussianBlur(conf, (0, 0), 3.0)[:, :, None]
-
-    u_to_a = cv.GaussianBlur(u_to_a, (0, 0), 1.5)
-    u_to_b = cv.GaussianBlur(u_to_b, (0, 0), 1.5)
+    conf = np.clip((44.0 - err) / 22.0, 0.0, 1.0).astype(np.float32)
+    conf = cv.GaussianBlur(conf, (0, 0), 4.0)[:, :, None]
+    u_to_a = cv.GaussianBlur(u_to_a, (0, 0), 2.0)
+    u_to_b = cv.GaussianBlur(u_to_b, (0, 0), 2.0)
     wa = cv.remap(a, X_GRID + u_to_a[:, :, 0], Y_GRID + u_to_a[:, :, 1], cv.INTER_LINEAR, borderMode=cv.BORDER_REPLICATE)
     wb = cv.remap(b, X_GRID + u_to_b[:, :, 0], Y_GRID + u_to_b[:, :, 1], cv.INTER_LINEAR, borderMode=cv.BORDER_REPLICATE)
-
     flow_blend = wa.astype(np.float32) * (1.0 - t) + wb.astype(np.float32) * t
     clean_blend = a.astype(np.float32) * (1.0 - t) + b.astype(np.float32) * t
-    out = flow_blend * conf + clean_blend * (1.0 - conf)
-    return np.rint(out).astype(np.uint8)
+    return np.rint(flow_blend * conf + clean_blend * (1.0 - conf)).astype(np.uint8)
 
 
 def play_arc(keyframes, span_weights, total_frames, curve='inout', lock_table=True):
@@ -189,66 +290,46 @@ def play_arc(keyframes, span_weights, total_frames, curve='inout', lock_table=Tr
 
 
 def build_toss_frames(name, toss_map, shared_pivot):
-    """58 frames (~1.21s @ 48fps): Small-step swipe prop off desk -> smooth step-by-step duck under desk."""
     t = toss_map[name]
-    duck_tail = toss_map['tarot'][7:12]  # Clean monotonic 5-step empty-table descent ending at shared_pivot
-
+    duck_tail = toss_map['tarot'][7:12]
     yield t[0]
     if name == 'compass':
-        # Panels 0..4 swipe compass smoothly off right edge with left paw; skip panel 5's swapped paw -> 6 empty upright
         swipe_seq = [t[0], t[1], t[2], t[3], t[4], t[6]]
         swipe_w = [0.9, 0.85, 0.85, 0.85, 1.0]
         duck_seq = [t[6]] + duck_tail
-    elif name == 'orb':
+    else:
         swipe_seq = [t[0], t[1], t[2], t[3], t[4], t[5], t[6]]
         swipe_w = [0.85, 0.85, 0.8, 0.8, 0.8, 0.9]
         duck_seq = [t[6], t[7], t[8], t[9], t[10], shared_pivot]
-    else:  # tarot
-        swipe_seq = [t[0], t[1], t[2], t[3], t[4], t[5], t[6]]
-        swipe_w = [0.85, 0.85, 0.8, 0.8, 0.8, 0.9]
-        duck_seq = [t[6], t[7], t[8], t[9], t[10], shared_pivot]
-
-    # Phase 1: Mischievous swipe & prop flying off desk (31f = 0.65s)
-    yield from play_arc(swipe_seq, swipe_w, 31, curve='inout', lock_table=False)
-    # Phase 2: Smooth 5-step elevator duck down behind empty table (26f = 0.54s)
-    yield from play_arc(duck_seq, [1.0, 1.0, 1.0, 1.0, 1.0], 26, curve='inout', lock_table=True)
+    yield from play_arc(swipe_seq, swipe_w, 28, curve='inout', lock_table=False)
+    yield from play_arc(duck_seq, [1.0, 1.0, 1.0, 1.0, 1.0], 24, curve='inout', lock_table=True)
 
 
-def build_fetch_frames(name, toss_map, fetch_map, shared_pivot):
-    """76 frames (~1.58s @ 48fps): Smooth step-by-step rise from shared pivot -> proud present -> place on desk."""
+def build_fetch_frames(name, toss_map, fetch_map, shared_pivot, hd_end):
     f = fetch_map[name]
-    neutral_end = toss_map[name][0]  # Exact resting frame so end-of-fetch == start-of-toss!
-
     yield shared_pivot
     if name == 'compass':
-        # All 12 panels are textbook monotonic small steps!
         rise_seq = [shared_pivot, f[1], f[2], f[3], f[4], f[5], f[6]]
         rise_w = [0.9, 1.0, 1.0, 1.0, 0.9, 0.9]
-        place_seq = [f[6], f[7], f[8], f[9], f[10], neutral_end]
+        place_seq = [f[6], f[7], f[8], f[9], f[10], hd_end]
         place_w = [0.9, 0.9, 0.9, 0.9, 1.0]
         present_frame = f[6]
     elif name == 'orb':
-        # Monotonic sequence (skipping panel 8 which dipped before panel 9)
         rise_seq = [shared_pivot, f[1], f[2], f[3], f[4], f[5], f[6]]
         rise_w = [0.9, 1.0, 1.2, 0.85, 0.85, 0.9]
-        place_seq = [f[6], f[7], f[9], f[10], neutral_end]
+        place_seq = [f[6], f[7], f[9], f[10], hd_end]
         place_w = [1.0, 1.0, 0.9, 1.0]
         present_frame = f[6]
-    else:  # tarot
-        # Monotonic sequence (skipping brief mid-squint open blinks on 4 & 7)
+    else:
         rise_seq = [shared_pivot, f[1], f[2], f[3], f[5], f[6]]
         rise_w = [0.9, 1.0, 1.2, 0.95, 0.9]
-        place_seq = [f[6], f[8], f[9], f[10], neutral_end]
+        place_seq = [f[6], f[8], f[9], f[10], hd_end]
         place_w = [1.0, 1.0, 0.9, 1.0]
         present_frame = f[6]
-
-    # Phase 1: Smooth step-by-step rise from under table (38f = 0.79s)
-    yield from play_arc(rise_seq, rise_w, 38, curve='inout', lock_table=True)
-    # Brief proud smile beat holding the newly fetched prop (7f = 0.15s)
-    for _ in range(7):
+    yield from play_arc(rise_seq, rise_w, 34, curve='inout', lock_table=True)
+    for _ in range(6):
         yield present_frame
-    # Phase 2: Smoothly set prop onto desk & settle paws back to neutral (30f = 0.625s)
-    yield from play_arc(place_seq, place_w, 30, curve='inout', lock_table=False)
+    yield from play_arc(place_seq, place_w, 28, curve='inout', lock_table=False)
 
 
 def write_mp4(frames, out_path):
@@ -256,7 +337,7 @@ def write_mp4(frames, out_path):
         'ffmpeg', '-loglevel', 'error', '-y',
         '-f', 'rawvideo', '-pix_fmt', 'bgr24', '-s', f'{W}x{H}', '-r', str(FPS),
         '-i', 'pipe:0', '-an',
-        '-c:v', 'libx264', '-preset', 'fast', '-crf', '15',
+        '-c:v', 'libx264', '-preset', 'fast', '-crf', '16',
         '-pix_fmt', 'yuv420p', '-movflags', '+faststart',
         str(out_path),
     ]
@@ -271,12 +352,12 @@ def write_mp4(frames, out_path):
 
 
 if __name__ == '__main__':
-    cv.setNumThreads(2)
+    cv.setNumThreads(4)
     out_dir = Path(sys.argv[1])
     out_dir.mkdir(parents=True, exist_ok=True)
-    toss_map, fetch_map, shared_pivot = load_all_dense_props()
+    toss_map, fetch_map, shared_pivot, masters = load_all_dense_props()
     for name in PROPS:
-        cv.imwrite(str(out_dir / f'prop-{name}.jpg'), toss_map[name][0], [cv.IMWRITE_JPEG_QUALITY, 94])
+        cv.imwrite(str(out_dir / f'prop-{name}.jpg'), masters[name], [cv.IMWRITE_JPEG_QUALITY, 95])
         n_toss = write_mp4(build_toss_frames(name, toss_map, shared_pivot), out_dir / f'prop-{name}-toss.mp4')
-        n_fetch = write_mp4(build_fetch_frames(name, toss_map, fetch_map, shared_pivot), out_dir / f'prop-{name}-fetch.mp4')
-        print(f'{name}: poster saved, toss={n_toss}f ({n_toss/FPS:.2f}s), fetch={n_fetch}f ({n_fetch/FPS:.2f}s)', flush=True)
+        n_fetch = write_mp4(build_fetch_frames(name, toss_map, fetch_map, shared_pivot, masters[name]), out_dir / f'prop-{name}-fetch.mp4')
+        print(f'{name}: {W}x{H} aligned, toss={n_toss}f ({n_toss/FPS:.2f}s), fetch={n_fetch}f ({n_fetch/FPS:.2f}s)', flush=True)
