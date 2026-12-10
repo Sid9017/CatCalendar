@@ -91,6 +91,18 @@ fn resource(path: &str) -> Option<(&'static str, &'static [u8])> {
         "/media/rig/cat-torso.png" => {
             ("image/png", include_bytes!("../ui/media/rig/cat-torso.png"))
         }
+        "/media/rig/cat-torso-right-open.png" => (
+            "image/png",
+            include_bytes!("../ui/media/rig/cat-torso-right-open.png"),
+        ),
+        "/media/rig/roller-blue.png" => (
+            "image/png",
+            include_bytes!("../ui/media/rig/roller-blue.png"),
+        ),
+        "/media/rig/roller-red.png" => (
+            "image/png",
+            include_bytes!("../ui/media/rig/roller-red.png"),
+        ),
         "/media/rig/cat-paw-left-rest.png" => (
             "image/png",
             include_bytes!("../ui/media/rig/cat-paw-left-rest.png"),
@@ -146,6 +158,10 @@ fn resource(path: &str) -> Option<(&'static str, &'static [u8])> {
         "/media/scroll-blue-constellations.jpg" => (
             "image/jpeg",
             include_bytes!("../design/miaoli/assets/scroll-blue-constellations.jpg"),
+        ),
+        "/media/paw-today-stamp.png" => (
+            "image/png",
+            include_bytes!("../ui/media/paw-today-stamp.png"),
         ),
         "/media/scroll-red-pull.mp4" => (
             "video/mp4",
@@ -305,6 +321,9 @@ fn all_embedded_resources_resolve() {
         "/media/rig/tassel-blue.png",
         "/media/rig/tassel-red.png",
         "/media/rig/cat-torso.png",
+        "/media/rig/cat-torso-right-open.png",
+        "/media/rig/roller-blue.png",
+        "/media/rig/roller-red.png",
         "/media/rig/cat-paw-left-rest.png",
         "/media/rig/cat-paw-left-raised.png",
         "/media/rig/cat-ear-left.png",
@@ -316,6 +335,7 @@ fn all_embedded_resources_resolve() {
         "/media/rig/prop-orb.png",
         "/media/rig/prop-tarot.png",
         "/media/lucky-cat-wave.mp4",
+        "/media/paw-today-stamp.png",
     ] {
         let res = resource(path);
         assert!(res.is_some(), "missing embedded resource: {path}");

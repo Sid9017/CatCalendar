@@ -24,6 +24,7 @@ const homePoster = document.getElementById('homePoster');
 const homeRigCanvas = document.getElementById('homeRigCanvas');
 const homeV1 = document.getElementById('homeV1');
 const homeV2 = document.getElementById('homeV2');
+const scrollAnimCanvas = document.getElementById('scrollAnimCanvas');
 const scrollAnimV = document.getElementById('scrollAnimV');
 const fsBlue = document.getElementById('fsBlue');
 const fsRed = document.getElementById('fsRed');
@@ -45,9 +46,12 @@ const ZODIAC_PATHS = [
 ];
 const CLOCK_ROMAN = ['XII','I','II','III','IV','V','VI','VII','VIII','IX','X','XI'];
 const CLOCK_ZODIAC_IDX = [8, 9, 10, 11, 0, 1, 2, 3, 4, 5, 6, 7];
+const MONTH_EN = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
 const WEEK_EN = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
 const WEEK_GLYPHS = ['☉','☽','♂','☿','♃','♀','♄'];
 const SVG_NS = 'http://www.w3.org/2000/svg';
+const FIXED_YEAR = 2026;
+const FIXED_MONTH = 12;
 const FIXED_DAY = 9;
 
 function svgEl(tag, attrs = {}, text = '') {
@@ -57,36 +61,77 @@ function svgEl(tag, attrs = {}, text = '') {
   return el;
 }
 
+function svgArcPath(cx, cy, r, deg0, deg1) {
+  const a0 = deg0 * Math.PI / 180;
+  const a1 = deg1 * Math.PI / 180;
+  const x0 = (cx + r * Math.cos(a0)).toFixed(2);
+  const y0 = (cy + r * Math.sin(a0)).toFixed(2);
+  const x1 = (cx + r * Math.cos(a1)).toFixed(2);
+  const y1 = (cy + r * Math.sin(a1)).toFixed(2);
+  return `M ${x0},${y0} A ${r},${r} 0 0 1 ${x1},${y1}`;
+}
+
 function buildAstronomicalClock() {
   const marks = document.getElementById('clockFaceMarks');
   marks.innerHTML = '';
 
-  for (let m = 0; m < 60; m++) {
-    const a = (m * 6 - 90) * Math.PI / 180;
-    const isHour = m % 5 === 0;
-    const r0 = isHour ? 99.5 : 102.5;
-    marks.appendChild(svgEl('line', {
-      x1: (120 + r0 * Math.cos(a)).toFixed(2),
-      y1: (120 + r0 * Math.sin(a)).toFixed(2),
-      x2: (120 + 106 * Math.cos(a)).toFixed(2),
-      y2: (120 + 106 * Math.sin(a)).toFixed(2),
-      stroke: '#d3dce7',
-      'stroke-width': isHour ? '1.8' : '0.85',
-      'stroke-opacity': isHour ? '0.92' : '0.48'
-    }));
-  }
-
   for (let i = 0; i < 12; i++) {
-    const a = (i * 30 - 90) * Math.PI / 180;
+    const degMid = i * 30 - 90;
+    const a = degMid * Math.PI / 180;
     const isCurrentMonth = (i === 0);
+    const secG = svgEl('g', {
+      id: `clockSector${i}`,
+      style: `color:${isCurrentMonth ? '#e2ebf6' : '#d3dce7'}`
+    });
+
+    // 5 concentric silver dial rings partitioned by 30deg sector for localized foil shimmer
+    const d0 = degMid - 15.35;
+    const d1 = degMid + 15.35;
+    secG.appendChild(svgEl('path', {
+      d: svgArcPath(120, 120, 112, d0, d1),
+      stroke: 'currentColor', 'stroke-width': '2', 'stroke-opacity': '0.92'
+    }));
+    secG.appendChild(svgEl('path', {
+      d: svgArcPath(120, 120, 106, d0, d1),
+      stroke: 'currentColor', 'stroke-width': '1', 'stroke-opacity': '0.58'
+    }));
+    secG.appendChild(svgEl('path', {
+      d: svgArcPath(120, 120, 85, d0, d1),
+      stroke: 'currentColor', 'stroke-width': '0.9', 'stroke-opacity': '0.52'
+    }));
+    secG.appendChild(svgEl('path', {
+      d: svgArcPath(120, 120, 65, d0, d1),
+      stroke: 'currentColor', 'stroke-width': '1.6', 'stroke-opacity': '0.86'
+    }));
+    secG.appendChild(svgEl('path', {
+      d: svgArcPath(120, 120, 61, d0, d1),
+      stroke: 'currentColor', 'stroke-width': '0.7', 'stroke-opacity': '0.45', 'stroke-dasharray': '2 3'
+    }));
+
+    // 5 minute/hour ticks belonging to this sector
+    for (let k = -2; k <= 2; k++) {
+      const m = (i * 5 + k + 60) % 60;
+      const ta = (m * 6 - 90) * Math.PI / 180;
+      const isHour = (k === 0);
+      const r0 = isHour ? 99.5 : 102.5;
+      secG.appendChild(svgEl('line', {
+        x1: (120 + r0 * Math.cos(ta)).toFixed(2),
+        y1: (120 + r0 * Math.sin(ta)).toFixed(2),
+        x2: (120 + 106 * Math.cos(ta)).toFixed(2),
+        y2: (120 + 106 * Math.sin(ta)).toFixed(2),
+        stroke: 'currentColor',
+        'stroke-width': isHour ? '1.8' : '0.85',
+        'stroke-opacity': isHour ? '0.92' : '0.48'
+      }));
+    }
 
     const b = ((i * 30 - 15) - 90) * Math.PI / 180;
-    marks.appendChild(svgEl('line', {
+    secG.appendChild(svgEl('line', {
       x1: (120 + 85 * Math.cos(b)).toFixed(2),
       y1: (120 + 85 * Math.sin(b)).toFixed(2),
       x2: (120 + 100 * Math.cos(b)).toFixed(2),
       y2: (120 + 100 * Math.sin(b)).toFixed(2),
-      stroke: '#d3dce7', 'stroke-width': '0.75', 'stroke-opacity': '0.42'
+      stroke: 'currentColor', 'stroke-width': '0.75', 'stroke-opacity': '0.42'
     }));
 
     const zx = 120 + 92 * Math.cos(a), zy = 120 + 92 * Math.sin(a);
@@ -95,29 +140,27 @@ function buildAstronomicalClock() {
     });
     zp.appendChild(svgEl('path', {
       d: ZODIAC_PATHS[CLOCK_ZODIAC_IDX[i]],
-      stroke: isCurrentMonth ? '#eef4fb' : '#bcc8d8',
+      stroke: 'currentColor',
+      'stroke-opacity': isCurrentMonth ? '1' : '0.86',
       'stroke-width': isCurrentMonth ? '2.0' : '1.45',
       'stroke-linecap': 'round', 'stroke-linejoin': 'round', fill: 'none'
     }));
-    marks.appendChild(zp);
+    secG.appendChild(zp);
 
     const rx = 120 + 75 * Math.cos(a), ry = 120 + 75 * Math.sin(a);
-    marks.appendChild(svgEl('text', {
+    secG.appendChild(svgEl('text', {
       class: 'gothic-font',
       x: rx.toFixed(2), y: ry.toFixed(2),
-      fill: isCurrentMonth ? '#eef4fb' : '#d3dce7',
-      stroke: isCurrentMonth ? '#eef4fb' : '#d3dce7',
+      fill: 'currentColor',
+      stroke: 'currentColor',
       'stroke-width': isCurrentMonth ? '0.28' : '0.16',
-      'font-size': (i % 3 === 0) ? '12.2' : '10.4',
+      'font-size': (i % 3 === 0) ? '13.2' : '11.4',
       'font-weight': '700',
       'text-anchor': 'middle', 'dominant-baseline': 'central'
     }, CLOCK_ROMAN[i]));
-  }
 
-  marks.appendChild(svgEl('circle', {
-    cx: 120, cy: 120, r: 85,
-    stroke: '#d3dce7', 'stroke-width': '0.9', 'stroke-opacity': '0.52'
-  }));
+    marks.appendChild(secG);
+  }
 }
 
 function renderMoonAperture() {
@@ -127,19 +170,19 @@ function renderMoonAperture() {
   g.appendChild(svgEl('path', {
     d: winPath,
     fill: '#0e1d35', 'fill-opacity': '0.94',
-    stroke: '#d3dce7', 'stroke-width': '1.5'
+    stroke: 'currentColor', 'stroke-width': '1.5'
   }));
   [[98, 95, 1.1], [106, 84, 1.4], [136, 86, 1.3], [143, 95, 1.0]].forEach(([sx, sy, sr]) => {
-    g.appendChild(svgEl('circle', { cx: sx, cy: sy, r: sr, fill: '#d3dce7', 'fill-opacity': '0.85' }));
+    g.appendChild(svgEl('circle', { cx: sx, cy: sy, r: sr, fill: 'currentColor', 'fill-opacity': '0.85' }));
   });
   const cx = 120, cy = 87.5, R = 10.5;
   g.appendChild(svgEl('circle', {
     cx, cy, r: R,
-    fill: '#182d4d', stroke: '#d3dce7', 'stroke-width': '1.15', 'stroke-opacity': '0.7'
+    fill: '#182d4d', stroke: 'currentColor', 'stroke-width': '1.15', 'stroke-opacity': '0.7'
   }));
   g.appendChild(svgEl('path', {
     d: `M ${cx} ${cy - R} A ${R} ${R} 0 0 1 ${cx} ${cy + R} A ${(R * 0.62).toFixed(1)} ${R} 0 0 0 ${cx} ${cy - R} Z`,
-    fill: '#e2eaf4'
+    fill: 'currentColor'
   }));
 }
 
@@ -157,43 +200,37 @@ function updateClockHands() {
 }
 
 function createCatPawTodaySvg(dayNum) {
-  // Anatomically realistic feline paw print: trilobed bell-shaped metacarpal pad +
-  // 4 asymmetric teardrop/almond toe pads (leading inner-left toe, retractable-claw feline silhouette)
-  const svg = svgEl('svg', { class: 'paw-today-svg', viewBox: '0 0 44 42', fill: 'none', 'aria-label': `Today ${dayNum}` });
+  // Enlarged, playfully tilted (-20deg) dry-brush paw stamp centered on its main pad belly at (0,0),
+  // keeping single- and double-digit dates upright, row-aligned with neighbors, and fully enclosed inside the pad
+  const isDouble = dayNum >= 10;
+  const fontSize = isDouble ? 15.8 : 18.5;
+  const baselineY = isDouble ? 3.5 : 3.9; // places Grenze Gotisch optical ink center dead-on (0, 0)
+  const svg = svgEl('svg', { class: 'paw-today-svg', viewBox: '-32 -36 64 72', fill: 'none', 'aria-label': `Today ${dayNum}` });
   const defs = svgEl('defs');
-  const mask = svgEl('mask', { id: 'pawTodayCutoutMask' });
-  mask.appendChild(svgEl('rect', { x: 0, y: 0, width: 44, height: 42, fill: '#ffffff' }));
+  const mask = svgEl('mask', { id: 'pawTodayCutoutMask', maskUnits: 'userSpaceOnUse', x: '-32', y: '-36', width: '64', height: '72' });
+  mask.appendChild(svgEl('rect', { x: -32, y: -36, width: 64, height: 72, fill: '#ffffff' }));
   mask.appendChild(svgEl('text', {
     class: 'gothic-font',
-    x: '22', y: '27.4',
+    x: '0', y: String(baselineY),
     fill: '#000000',
-    'font-size': '16.8',
+    'font-size': String(fontSize),
     'font-weight': '800',
     'text-anchor': 'middle',
-    'dominant-baseline': 'central'
+    'dominant-baseline': 'alphabetic'
   }, String(dayNum)));
   defs.appendChild(mask);
   svg.appendChild(defs);
 
-  const pawGroup = svgEl('g', { fill: '#dce5f0', mask: 'url(#pawTodayCutoutMask)' });
-  // 4 realistic asymmetric domestic-cat teardrop toe pads (leading inner-left toe, no claws)
-  pawGroup.appendChild(svgEl('path', {
-    d: 'M 6.0,15.6 C 7.9,15.2 9.9,17.4 10.1,20.2 C 10.2,22.3 8.8,23.5 7.1,23.1 C 5.1,22.6 4.0,20.4 4.3,18.0 C 4.5,16.4 5.1,15.7 6.0,15.6 Z'
-  }));
-  pawGroup.appendChild(svgEl('path', {
-    d: 'M 15.6,6.8 C 17.5,6.6 19.2,9.0 19.1,11.9 C 19.0,14.1 17.5,15.4 15.8,15.1 C 13.9,14.8 12.9,12.6 13.3,10.0 C 13.6,8.0 14.4,6.9 15.6,6.8 Z'
-  }));
-  pawGroup.appendChild(svgEl('path', {
-    d: 'M 27.6,7.8 C 25.7,7.7 24.2,10.2 24.4,13.0 C 24.6,15.1 26.1,16.2 27.7,15.9 C 29.5,15.5 30.5,13.2 30.1,10.7 C 29.7,8.9 28.8,7.9 27.6,7.8 Z'
-  }));
-  pawGroup.appendChild(svgEl('path', {
-    d: 'M 37.8,16.4 C 35.9,16.0 34.0,18.2 33.9,20.9 C 33.8,23.0 35.2,24.2 36.9,23.8 C 38.8,23.3 39.9,21.1 39.5,18.7 C 39.3,17.2 38.7,16.5 37.8,16.4 Z'
-  }));
-  // Realistic domestic-cat metacarpal pad: subtle bilobed upper dip + broad flanks + 3 distinct basal lobes
-  pawGroup.appendChild(svgEl('path', {
-    d: 'M 22.0,18.5 C 23.6,18.4 25.6,17.8 27.4,19.4 C 29.6,21.4 31.8,24.8 33.2,28.4 C 34.4,31.4 33.6,34.6 30.8,35.6 C 28.6,36.4 26.6,34.6 25.4,34.0 C 24.4,33.6 23.8,35.6 22.0,35.8 C 20.2,35.6 19.6,33.6 18.6,34.0 C 17.4,34.6 15.4,36.4 13.2,35.6 C 10.4,34.6 9.6,31.4 10.8,28.4 C 12.2,24.8 14.4,21.4 16.6,19.4 C 18.4,17.8 20.4,18.4 22.0,18.5 Z'
-  }));
-  svg.appendChild(pawGroup);
+  const pawWrap = svgEl('g', { mask: 'url(#pawTodayCutoutMask)' });
+  const img = svgEl('image', {
+    x: '-27.14', y: '-35.0', width: '50', height: '63',
+    href: 'media/paw-today-stamp.png',
+    preserveAspectRatio: 'xMidYMid meet',
+    transform: 'rotate(-20)'
+  });
+  img.setAttributeNS('http://www.w3.org/1999/xlink', 'xlink:href', 'media/paw-today-stamp.png');
+  pawWrap.appendChild(img);
+  svg.appendChild(pawWrap);
   return svg;
 }
 
@@ -203,22 +240,26 @@ function createCatPawTodaySvg(dayNum) {
   updateClockHands();
   setInterval(updateClockHands, 250);
 
+  const ribbonTitleEl = document.getElementById('calRibbonTitle');
+  if (ribbonTitleEl) ribbonTitleEl.textContent = `${FIXED_YEAR} · ${MONTH_EN[FIXED_MONTH - 1]}`;
+
   const weekIdx = 3;
   const zodiacIdx = 8;
   document.getElementById('clockWeekText').textContent = WEEK_EN[weekIdx];
   document.getElementById('dialZodiacTag').innerHTML =
-    `<svg width="11" height="11" viewBox="0 0 12 12" fill="none" style="flex-shrink:0"><path d="${ZODIAC_PATHS[zodiacIdx]}" stroke="#d5dfe9" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/></svg><span>XII</span>`;
+    `<svg width="11" height="11" viewBox="0 0 12 12" fill="none" style="flex-shrink:0"><path d="${ZODIAC_PATHS[zodiacIdx]}" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/></svg><span>XII</span>`;
   document.getElementById('dialWeekTag').textContent = `${WEEK_GLYPHS[weekIdx]}\uFE0E ${WEEK_EN[weekIdx]}`;
   document.getElementById('dialMoonTag').innerHTML =
     `<svg width="13" height="13" viewBox="0 0 14 14" fill="none" style="flex-shrink:0" aria-label="New Moon">` +
-    `<circle cx="7" cy="7" r="5.2" stroke="#d5dfe9" stroke-width="1.25" stroke-opacity="0.72"/>` +
-    `<path d="M 7,1.8 A 5.2,5.2 0 0 1 7,12.2 A 3.2,5.2 0 0 0 7,1.8 Z" fill="#dce5f0"/>` +
+    `<circle cx="7" cy="7" r="5.2" stroke="currentColor" stroke-width="1.25" stroke-opacity="0.72"/>` +
+    `<path d="M 7,1.8 A 5.2,5.2 0 0 1 7,12.2 A 3.2,5.2 0 0 0 7,1.8 Z" fill="currentColor"/>` +
     `</svg><span>New</span>`;
 
   const wkRow = document.getElementById('calWeekRow');
-  WEEK_EN.forEach(d => {
+  WEEK_EN.forEach((d, idx) => {
     const el = document.createElement('div');
-    el.className = 'blue-cal-head matte-silver-muted';
+    el.className = 'blue-cal-head matte-silver-muted foil-text';
+    el.style.backgroundPosition = `${-(idx * 37) % 108}px ${-(idx * 19) % 108}px`;
     el.textContent = d;
     wkRow.appendChild(el);
   });
@@ -233,7 +274,8 @@ function createCatPawTodaySvg(dayNum) {
       el.appendChild(createCatPawTodaySvg(d));
     } else {
       const sp = document.createElement('span');
-      sp.className = 'matte-silver';
+      sp.className = 'matte-silver foil-text';
+      sp.style.backgroundPosition = `${-(d * 29) % 108}px ${-(d * 43) % 108}px`;
       sp.textContent = String(d);
       el.appendChild(sp);
     }
@@ -458,10 +500,61 @@ function makeNoiseDataUrl(outW, outH, genW, genH, freq, octaves, seed, contrast 
   return full.toDataURL('image/png');
 }
 
+// Seamless high-DPI grayscale mottled foil tile for crisp Retina background-clip:text (zero container rasterization!)
+function makeTextFoilTileUrl(size, seed) {
+  const c = document.createElement('canvas');
+  c.width = size; c.height = size;
+  const ctx = c.getContext('2d');
+  const img = ctx.createImageData(size, size);
+  const data = img.data;
+  const sBase = (seed * 2654435761) >>> 0;
+
+  function h2(ix, iy, p, s) {
+    const mx = ((ix % p) + p) % p;
+    const my = ((iy % p) + p) % p;
+    let n = (Math.imul(mx, 374761393) + Math.imul(my, 668265263) + s) | 0;
+    n = Math.imul(n ^ (n >>> 13), 1274126177);
+    return ((n ^ (n >>> 16)) >>> 0) / 4294967295;
+  }
+  function pnoise(u, v, period, s) {
+    const x = u * period, y = v * period;
+    const ix = Math.floor(x), iy = Math.floor(y);
+    const fx = x - ix, fy = y - iy;
+    const ux = fx * fx * (3 - 2 * fx), uy = fy * fy * (3 - 2 * fy);
+    const a = h2(ix, iy, period, s), b = h2(ix + 1, iy, period, s);
+    const c0 = h2(ix, iy + 1, period, s), d = h2(ix + 1, iy + 1, period, s);
+    return a + (b - a) * ux + (c0 - a) * uy + (a - b - c0 + d) * ux * uy;
+  }
+  function sstep(e0, e1, x) {
+    const t = Math.max(0, Math.min(1, (x - e0) / (e1 - e0)));
+    return t * t * (3 - 2 * t);
+  }
+
+  const inv = 1 / size;
+  for (let y = 0; y < size; y++) {
+    const v = y * inv;
+    for (let x = 0; x < size; x++) {
+      const u = x * inv;
+      const n1 = pnoise(u, v, 8,  sBase + 101);
+      const n2 = pnoise(u, v, 24, sBase + 203);
+      const n3 = pnoise(u, v, 64, sBase + 307);
+      const patina = sstep(0.28, 0.72, n1 * 0.55 + n2 * 0.45);
+      const flake  = sstep(0.24, 0.52, n2 * 0.45 + n3 * 0.55);
+      const pit    = sstep(0.16, 0.34, n3);
+      // Tonal mottling in [0.54 .. 1.00]: clearly visible weathered silver texture while keeping glyphs razor-sharp
+      const lum = Math.max(0.52, Math.min(1.0, (0.68 + 0.32 * patina) * (0.76 + 0.24 * flake) * (0.86 + 0.14 * pit)));
+      const g = Math.round(lum * 255);
+      const idx = (y * size + x) * 4;
+      data[idx] = g; data[idx + 1] = g; data[idx + 2] = g; data[idx + 3] = 255;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  return c.toDataURL('image/png');
+}
+
 (function bakeSvgFilterTextures() {
   const specs = [
     ['feCloudBlue', 640, 480, 160, 120, 0.045, 4, 11, 1.35],
-    ['feWearBlue',  640, 480, 160, 120, 0.34,  2,  7, 1.25],
     ['feCloudRed',  640, 480, 160, 120, 0.045, 4, 41, 1.35],
     ['feWearRed',   640, 480, 160, 120, 0.32,  2, 19, 1.25],
     ['feCloudMp',   640, 480, 160, 120, 0.055, 4, 53, 1.35],
@@ -474,9 +567,12 @@ function makeNoiseDataUrl(outW, outH, genW, genH, freq, octaves, seed, contrast 
     el.setAttribute('href', url);
     el.setAttributeNS('http://www.w3.org/1999/xlink', 'xlink:href', url);
   }
+  const tileUrl = makeTextFoilTileUrl(324, 17);
+  fsBlue.style.setProperty('--foil-mottle', `url(${tileUrl})`);
 })();
 
-function createGlInkLayer(canvasId, plainSrc, artSrc, seed) {
+function createGlInkLayer(canvasId, plainSrc, artSrc, seed, opts = {}) {
+  const silverFoil = !!opts.silverFoil;
   const canvas = document.getElementById(canvasId);
   const gl = canvas.getContext('webgl', { alpha: true, antialias: false, preserveDrawingBuffer: false });
   let curT = 0;
@@ -505,7 +601,76 @@ function createGlInkLayer(canvasId, plainSrc, artSrc, seed) {
       v_uv = a_pos * 0.5 + 0.5;
       gl_Position = vec4(a_pos, 0.0, 1.0);
     }`;
-  const fsSrc = `
+  const fsSrc = silverFoil ? `
+    precision mediump float;
+    uniform sampler2D u_plain;
+    uniform sampler2D u_art;
+    uniform float u_t;
+    uniform float u_seed;
+    varying vec2 v_uv;
+
+    float hash(vec2 p) {
+      return fract(sin(dot(p, vec2(127.1, 311.7)) + u_seed * 17.3) * 43758.5453123);
+    }
+    float vnoise(vec2 p) {
+      vec2 i = floor(p);
+      vec2 f = fract(p);
+      vec2 u = f * f * (3.0 - 2.0 * f);
+      return mix(
+        mix(hash(i + vec2(0.0, 0.0)), hash(i + vec2(1.0, 0.0)), u.x),
+        mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), u.x),
+        u.y
+      );
+    }
+    float fbm(vec2 p) {
+      float v = 0.0;
+      float a = 0.5;
+      for (int i = 0; i < 4; i++) {
+        v += a * vnoise(p);
+        p *= 2.03;
+        a *= 0.5;
+      }
+      return v;
+    }
+    vec3 applyWeatheredSilver(vec2 uv, vec3 baseRgb, vec3 artRgb) {
+      float lPlain = dot(baseRgb, vec3(0.299, 0.587, 0.114));
+      float lArt   = dot(artRgb,  vec3(0.299, 0.587, 0.114));
+      float silverMask = smoothstep(0.05, 0.21, lArt - lPlain);
+      if (silverMask < 0.005) return artRgb;
+
+      // Static contrast-stretched 3-scale antique silver foil mottling on lines, ribbon, border & wreath
+      float n1 = vnoise(uv * vec2(38.0, 28.5) + vec2(3.1, 7.4));
+      float n2 = vnoise(uv * vec2(115.0, 86.0) + vec2(11.7, 2.3));
+      float n3 = vnoise(uv * vec2(290.0, 218.0) + vec2(5.9, 17.1));
+      float patina = smoothstep(0.28, 0.72, n1 * 0.55 + n2 * 0.45);
+      float flake  = smoothstep(0.26, 0.50, n2 * 0.45 + n3 * 0.55);
+      float pit    = smoothstep(0.18, 0.34, n3);
+      float wearKeep = (0.54 + 0.46 * patina) * (0.52 + 0.48 * flake) * (0.72 + 0.28 * pit);
+      return mix(baseRgb, artRgb, mix(1.0, wearKeep, silverMask));
+    }
+    void main() {
+      vec2 uv = vec2(v_uv.x, 1.0 - v_uv.y);
+      vec4 baseCol = texture2D(u_plain, uv);
+      if (u_t <= 0.001) {
+        gl_FragColor = baseCol;
+        return;
+      }
+      if (u_t >= 0.999) {
+        vec4 artCol = texture2D(u_art, uv);
+        gl_FragColor = vec4(applyWeatheredSilver(uv, baseCol.rgb, artCol.rgb), 1.0);
+        return;
+      }
+      float n1 = fbm(uv * vec2(8.5, 6.4) + vec2(u_seed, u_seed * 0.7));
+      float n2 = fbm(uv * vec2(21.0, 16.0) + vec2(n1 * 1.4));
+      float field = n1 * 0.68 + n2 * 0.32;
+      float spread = pow(1.0 - u_t, 1.45) * 0.0085;
+      vec2 dispUv = clamp(uv + (vec2(n1, n2) - 0.5) * spread, 0.001, 0.999);
+      vec4 artCol = texture2D(u_art, dispUv);
+      vec3 foilRgb = applyWeatheredSilver(dispUv, baseCol.rgb, artCol.rgb);
+      float thresh = 1.08 - u_t * 1.26;
+      float alpha = smoothstep(thresh - 0.14, thresh + 0.10, field);
+      gl_FragColor = vec4(mix(baseCol.rgb, foilRgb, alpha), 1.0);
+    }` : `
     precision mediump float;
     uniform sampler2D u_plain;
     uniform sampler2D u_art;
@@ -625,7 +790,7 @@ function createGlInkLayer(canvasId, plainSrc, artSrc, seed) {
 }
 
 const glArtLayers = {
-  ArtBlue: createGlInkLayer('glBlue', 'media/scroll-blue-plain.jpg', 'media/scroll-blue-constellations.jpg', 11.3),
+  ArtBlue: createGlInkLayer('glBlue', 'media/scroll-blue-plain.jpg', 'media/scroll-blue-constellations.jpg', 11.3, { silverFoil: true }),
   ArtRed:  createGlInkLayer('glRed',  'media/scroll-red-plain.jpg',  'media/scroll-red-pearblossom.jpg',    31.7),
 };
 
@@ -634,6 +799,16 @@ function setMarauderInk(suffix, t) {
   if (glArtLayers[suffix]) {
     glArtLayers[suffix].setT(u);
     return;
+  }
+  if (suffix === 'UiBlue') {
+    const blueUi = document.querySelector('#fsBlue .blue-ui');
+    if (blueUi) {
+      if (u >= 0.999) {
+        blueUi.style.filter = 'none';
+        return;
+      }
+      blueUi.style.filter = 'url(#inkUiBlue)';
+    }
   }
   if (suffix === 'MpPaper') {
     const mpEl = document.getElementById('mpPaper');
@@ -650,7 +825,8 @@ function setMarauderInk(suffix, t) {
   if (!cm || !dm) return;
   const offset = -2.4 + u * 3.55;
   cm.setAttribute('values', `0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  2.8 0 0 0 ${offset.toFixed(3)}`);
-  const disp = 1.1 + Math.pow(1 - u, 1.5) * 6.2;
+  const baseDisp = suffix === 'UiBlue' ? 0.0 : 1.1;
+  const disp = baseDisp + Math.pow(1 - u, 1.5) * 6.2;
   dm.setAttribute('scale', disp.toFixed(2));
 }
 
@@ -785,7 +961,250 @@ function stopLuckyCatWave(hide = true) {
   try { el.pause(); } catch (_) {}
 }
 
-// ── L2 / R2: 60fps Hand-Drawn Tassel-Pull Push-In -> GPU Marauder's Map Fractal Ink-Bleed ──
+// ── Native 1152x864 @ 60fps Real-Time Scroll Pull & Roll-Up Choreography (0% blur, 0.0px handoff!) ──
+const nativeScrollAssets = (function preloadNativeScrollAssets() {
+  const specs = {
+    plainBlue:  'media/scroll-blue-plain.jpg',
+    plainRed:   'media/scroll-red-plain.jpg',
+    rollerBlue: 'media/rig/roller-blue.png',
+    rollerRed:  'media/rig/roller-red.png',
+    tasselBlue: 'media/rig/tassel-blue.png',
+    tasselRed:  'media/rig/tassel-red.png',
+  };
+  const imgs = {};
+  const promises = [];
+  for (const [k, src] of Object.entries(specs)) {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    imgs[k] = img;
+    promises.push(new Promise(res => {
+      img.onload = res;
+      img.onerror = res;
+      img.src = src;
+    }));
+  }
+  const ready = Promise.all(promises);
+  return { imgs, ready };
+})();
+
+function renderNativeScrollFrame(color, t) {
+  const ctx = scrollAnimCanvas.getContext('2d');
+  const W = 1152, H = 864;
+  const isRed = color === 'red';
+  const side = isRed ? 1 : -1;
+  const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+  const lerp = (a, b, u) => a + (b - a) * u;
+  const sstep = (e0, e1, x) => {
+    const u = clamp((x - e0) / (e1 - e0), 0, 1);
+    return u * u * (3 - 2 * u);
+  };
+  const easeInOutCubic = u => (u < 0.5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2);
+
+  // Exact hanging scroll geometry in native 1152x864 bg-paper.jpg
+  const scrollCx = isRed ? 864 : 286;
+  const scrollW0 = 396;
+  const scrollX0 = scrollCx - scrollW0 * 0.5;
+  const scrollTopY = 90;
+  const scrollHFull = 297; // exact 4:3 (396 * 864 / 1152)
+
+  // Phase 1 (0..0.34): cat looks up & lifts paw to grip tassel
+  // Phase 2 (0.34..1.0): cat pulls tassel down -> native 1152x864 scroll unrolls + smooth log-zoom push-in
+  const u1 = clamp(t / 0.34, 0, 1);
+  const reach = easeInOutCubic(u1);
+  const u2 = clamp((t - 0.34) / 0.66, 0, 1);
+  const unrollP = easeInOutCubic(clamp(u2 * 1.04, 0, 1));
+  const camP = sstep(0.10, 1.0, u2);
+
+  // Unrolling scroll bottom in world 1152x864 coords
+  const scrollBottomY = lerp(108, scrollTopY + scrollHFull, unrollP);
+  const scrollWorldH = Math.max(0, scrollBottomY - scrollTopY);
+
+  // Cat paw smoothly arcs up to grip tassel cord, then pulls downward with roller
+  const pawStartX = isRed ? 792 : 360;
+  const pawStartY = 656;
+  const pawGripX = scrollCx + side * 6;
+  const pawGripY = 356;
+  const pawArcOut = Math.sin(u1 * Math.PI) * side * 34;
+  let pawX, pawY;
+  if (u2 <= 0) {
+    pawX = lerp(pawStartX, pawGripX, reach) + pawArcOut;
+    pawY = lerp(pawStartY, pawGripY, reach);
+  } else {
+    // Tug smoothly downward as scroll unrolls
+    const tugTargetY = Math.min(640, scrollBottomY + 248 - unrollP * 115);
+    pawX = pawGripX + side * Math.sin(u2 * Math.PI) * 8;
+    pawY = lerp(pawGripY, tugTargetY, sstep(0.0, 0.85, u2));
+  }
+
+  // Head & eyes look eagerly up at scroll, then follow it downward
+  const lookUp = reach * (1.0 - sstep(0.05, 0.78, u2) * 0.65);
+  const headLookX = reach * side;
+  const hideTassel = t > 0.24;
+
+  if (catRig && catRig.isReady()) {
+    catRig.renderScrollPose({
+      color,
+      armLift: reach,
+      pawX,
+      pawY,
+      hideTassel,
+      breath: 0.25 * reach,
+      headYaw: headLookX * 0.16,
+      headPitch: -0.15 * lookUp + 0.03 * u2,
+      headRoll: -headLookX * 0.055,
+      headTx: headLookX * 10,
+      headTy: -9 * lookUp,
+      gazeX: headLookX * 0.82,
+      gazeY: -0.88 * lookUp + 0.18 * u2,
+      earLDroop: -0.06 * reach,
+      earRDroop: -0.06 * reach,
+      tBlueAng: (!isRed && !hideTassel) ? Math.sin(u1 * Math.PI) * 0.12 : 0,
+      tRedAng:  (isRed  && !hideTassel) ? -Math.sin(u1 * Math.PI) * 0.12 : 0,
+    });
+  }
+
+  // Smooth exponential camera homography: (0,0,1152,864) -> (scrollX0,scrollTopY,396,297)
+  const maxZoom = W / scrollW0;
+  const zoom = Math.pow(maxZoom, camP);
+  const camW = W / zoom;
+  const camH = H / zoom;
+  const k = (1.0 - 1.0 / zoom) / (1.0 - 1.0 / maxZoom);
+  const camX = scrollX0 * k;
+  const camY = scrollTopY * k;
+
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
+
+  // 1. Background + live native 1152x864 WebGL cat rig (fallback to HD poster if rig is not yet ready)
+  if (camP < 0.999) {
+    const bgSource = (catRig && catRig.isReady()) ? homeRigCanvas : homePoster;
+    ctx.drawImage(bgSource, camX, camY, camW, camH, 0, 0, W, H);
+  }
+
+  const plainImg  = isRed ? nativeScrollAssets.imgs.plainRed  : nativeScrollAssets.imgs.plainBlue;
+  const rollerImg = isRed ? nativeScrollAssets.imgs.rollerRed : nativeScrollAssets.imgs.rollerBlue;
+  const tasselImg = isRed ? nativeScrollAssets.imgs.tasselRed : nativeScrollAssets.imgs.tasselBlue;
+
+  // Screen-space scroll rect
+  const sx0 = (scrollX0 - camX) * zoom;
+  const sy0 = (scrollTopY - camY) * zoom;
+  const sw  = scrollW0 * zoom;
+  const sh  = scrollWorldH * zoom;
+  const rollerSy = sy0 + sh;
+  const scx = sx0 + sw * 0.5;
+
+  // 2. Dynamic taut silk cord + tassel once cat grips/pulls
+  if (hideTassel && camP < 0.96) {
+    const pawSx = (pawX - camX) * zoom;
+    const pawSy = (pawY - camY) * zoom;
+    const cordStartY = u2 > 0 ? rollerSy : ((114 - camY) * zoom);
+    const gripFactor = sstep(0.24, 0.34, t);
+    const knotSx = lerp(scx, pawSx, gripFactor * 0.92);
+    const knotSy = lerp((132 - camY) * zoom, pawSy - 10 * zoom, gripFactor);
+
+    // Hand-drawn cord
+    ctx.save();
+    ctx.strokeStyle = isRed ? '#7b281c' : '#223650';
+    ctx.lineWidth = Math.max(2.2, 3.4 * zoom);
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(scx, cordStartY);
+    ctx.quadraticCurveTo((scx + knotSx) * 0.5, (cordStartY + knotSy) * 0.5 + 8 * zoom * (1 - gripFactor), knotSx, knotSy);
+    ctx.stroke();
+
+    // Native HD tassel hanging from knot
+    if (tasselImg && tasselImg.complete && tasselImg.naturalWidth > 0) {
+      const tw = 48 * zoom;
+      const th = 100 * zoom;
+      ctx.translate(knotSx, knotSy - 10 * zoom);
+      ctx.rotate(side * -0.06 * (1 - camP));
+      ctx.drawImage(tasselImg, -tw * 0.5, 0, tw, th);
+    }
+    ctx.restore();
+  }
+
+  // 3. Unrolling native 1152x864 parchment + curl shading + native 1152x70 wooden roller
+  if (u2 > 0.001 && plainImg && plainImg.complete && plainImg.naturalWidth > 0) {
+    const edgeFade = 1.0 - sstep(0.84, 0.995, camP);
+
+    // Soft cast shadow behind unrolling sheet & roller (CoreGraphics GPU shadowBlur)
+    if (edgeFade > 0.01) {
+      ctx.save();
+      ctx.shadowColor = `rgba(18, 16, 14, ${(0.34 * edgeFade).toFixed(3)})`;
+      ctx.shadowBlur = 18 * Math.min(2, zoom);
+      ctx.shadowOffsetX = 4 * zoom;
+      ctx.shadowOffsetY = 10 * zoom;
+      ctx.fillStyle = isRed ? '#8f2918' : '#102138';
+      ctx.fillRect(sx0 + 2, sy0, Math.max(1, sw - 4), Math.max(1, sh));
+      ctx.restore();
+    }
+
+    // Bottom-anchored 1:1 slice from native 1152x864 scroll-{color}-plain.jpg (ZERO blur, ZERO drift!)
+    if (t >= 0.999) {
+      ctx.drawImage(plainImg, 0, 0, W, H);
+    } else {
+      const srcH = clamp((scrollWorldH / scrollHFull) * H, 1, H);
+      ctx.drawImage(plainImg, 0, H - srcH, W, srcH, sx0, sy0, sw, sh);
+
+      // Subtle cylindrical roll-curl shadow just above the bottom roller & crisp ink margins
+      if (edgeFade > 0.01) {
+        const curlH = Math.min(sh * 0.35, 36 * zoom);
+        const grad = ctx.createLinearGradient(0, rollerSy - curlH, 0, rollerSy);
+        grad.addColorStop(0, 'rgba(0,0,0,0)');
+        grad.addColorStop(1, `rgba(10, 12, 22, ${(0.34 * edgeFade).toFixed(3)})`);
+        ctx.fillStyle = grad;
+        ctx.fillRect(sx0, rollerSy - curlH, sw, curlH);
+
+        ctx.strokeStyle = `rgba(38, 28, 22, ${(0.72 * edgeFade).toFixed(3)})`;
+        ctx.lineWidth = Math.max(1.5, 2.2 * zoom);
+        ctx.beginPath();
+        ctx.moveTo(sx0 + 1, sy0);
+        ctx.lineTo(sx0 + 1, rollerSy);
+        ctx.moveTo(sx0 + sw - 1, sy0);
+        ctx.lineTo(sx0 + sw - 1, rollerSy);
+        ctx.stroke();
+      }
+    }
+
+    // Native 1152x70 hand-painted wooden roller gliding down and smoothly off-frame
+    if (rollerImg && rollerImg.complete && rollerImg.naturalWidth > 0 && camP < 0.995) {
+      const rw = sw * 1.215;
+      const rh = rw * (70 / 1152);
+      const ry = rollerSy - rh * 0.44;
+      if (ry < H + 4) {
+        ctx.save();
+        ctx.globalAlpha = 1.0 - sstep(0.92, 0.995, camP);
+        ctx.drawImage(rollerImg, scx - rw * 0.5, ry, rw, rh);
+        ctx.restore();
+      }
+    }
+  }
+}
+
+async function playNativeScrollTransition(color, direction) {
+  await nativeScrollAssets.ready;
+  const isPull = direction === 'pull';
+  const durationMs = isPull ? 1240 : 840;
+  renderNativeScrollFrame(color, isPull ? 0 : 1);
+  scrollAnimCanvas.style.opacity = '1';
+
+  return new Promise(res => {
+    const t0 = performance.now();
+    function step(now) {
+      const raw = Math.min(1, (now - t0) / durationMs);
+      const t = isPull ? raw : (1 - raw);
+      renderNativeScrollFrame(color, t);
+      if (raw < 1) {
+        requestAnimationFrame(step);
+      } else {
+        res();
+      }
+    }
+    requestAnimationFrame(step);
+  });
+}
+
+// ── L2 / R2: Native 1152x864 @ 60fps Cat Tassel-Pull & Push-In -> GPU Marauder's Map Fractal Ink-Bleed ──
 async function openScroll(color) {
   if (busy) return;
   if (sceneState === 'topdown') return;
@@ -793,7 +1212,10 @@ async function openScroll(color) {
   if (sceneState === targetState) return closeScroll();
   if (sceneState === 'blueScroll' || sceneState === 'redScroll') return;
   busy = true;
-  await pauseRigForTransition();
+  if (catRig) {
+    await catRig.easeToNeutral();
+    catRig.pause();
+  }
   const target = color === 'blue' ? fsBlue : fsRed;
   const cap = color === 'blue' ? 'Blue' : 'Red';
   setMarauderInk('Art' + cap, 0);
@@ -801,13 +1223,11 @@ async function openScroll(color) {
   if (color === 'red') stopLuckyCatWave(true);
   target.classList.remove('open');
 
-  await loadReady(scrollAnimV, `media/scroll-${color}-pull.mp4`);
-  scrollAnimV.style.opacity = '1';
-  await playEnd(scrollAnimV);
+  await playNativeScrollTransition(color, 'pull');
 
   target.classList.add('open');
   await wait(30);
-  scrollAnimV.style.opacity = '0';
+  scrollAnimCanvas.style.opacity = '0';
 
   const pArt = animateMarauderInk('Art' + cap, 0, 1, 960);
   await wait(300);
@@ -839,16 +1259,17 @@ async function closeScroll() {
     if (petals) petals.classList.remove('active');
   }
 
-  const preload = loadReady(scrollAnimV, `media/scroll-${color}-rollup.mp4`);
   const pUi = animateMarauderInk('Ui' + cap, 1, 0, 520);
   await wait(160);
   const pArt = animateMarauderInk('Art' + cap, 1, 0, 580);
-  await Promise.all([preload, pUi, pArt]);
+  await Promise.all([nativeScrollAssets.ready, pUi, pArt]);
 
-  scrollAnimV.style.opacity = '1';
+  renderNativeScrollFrame(color, 1);
+  scrollAnimCanvas.style.opacity = '1';
   target.classList.remove('open');
-  await playEnd(scrollAnimV);
-  scrollAnimV.style.opacity = '0';
+  await playNativeScrollTransition(color, 'rollup');
+  if (catRig) catRig.clearScrollPose(color);
+  scrollAnimCanvas.style.opacity = '0';
 
   sceneState = 'home';
   busy = false;

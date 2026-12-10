@@ -382,6 +382,7 @@
       tasselBlue:    'tassel-blue.png',
       tasselRed:     'tassel-red.png',
       torso:         'cat-torso.png',
+      torsoRightOpen:'cat-torso-right-open.png',
       pawLeftRest:   'cat-paw-left-rest.png',
       pawLeftRaised: 'cat-paw-left-raised.png',
       earLeft:       'cat-ear-left.png',
@@ -433,6 +434,7 @@
     let simTime = 0;
 
     // Optional neutral lock (used right before handing off to large-perspective MP4!)
+    let scrollPose = null;
     let neutralMix = 0;
     let neutralTarget = 0;
     let neutralResolve = null;
@@ -836,7 +838,9 @@
       // 3. Left Resting Paw (lifts cleanly off table into curled-paw handoff zone above compass!)
       {
         const m = meshes.pawLeftRest;
-        const lift = smoothstep(0.0, 0.42, state.pawRaise);
+        const lift = scrollPose
+          ? (scrollPose.color === 'blue' ? smoothstep(0.0, 0.34, scrollPose.armLift) : 0.0)
+          : smoothstep(0.0, 0.42, state.pawRaise);
         const pivX = 352, pivY = 696;
         const ang = -lift * 0.34;
         const ca = Math.cos(ang), sa = Math.sin(ang);
@@ -849,27 +853,51 @@
         uploadMeshPos(m);
       }
 
-      // 4. Left Raised Curled Paw (3-joint IK arc from left shoulder up to tongue tip — clears compass & nose!)
+      // 4. Raised Forearm (lick-paw arc during idle; 2-bone IK tassel-grip arm during native HD scroll pull!)
       {
         const m = meshes.pawLeftRaised;
-        const r = state.pawRaise;
-        const bob = state.pawLickBob;
-        const shX = 358, shY = 736;
-        const approach = 1.0 - smoothstep(0.24, 1.0, r);
-        const ang = approach * 0.24 - bob * 0.045;
-        const ca = Math.cos(ang), sa = Math.sin(ang);
-        // Starts cleanly above the compass rim (no overlap/ghosting over desk prop!) and kisses pink tongue at r=1.0
-        const tx = -approach * 18 - 4.0 + bob * 3.5;
-        const ty = approach * 40 + 18.0 - bob * 5.5;
-        const sc = 1.0 - approach * 0.03 + bob * 0.012;
-        for (let i = 0; i < m.vCount; i++) {
-          const rx = (m.restPos[i * 2] - shX) * sc;
-          const ry = (m.restPos[i * 2 + 1] - shY) * sc;
-          const armW = smoothstep(744, 676, m.restPos[i * 2 + 1]);
-          const wx = shX + rx * ca - ry * sa + tx * armW;
-          const wy = shY + rx * sa + ry * ca + ty * armW - state.breath * 2.5 * (1 - armW);
-          m.curPos[i * 2] = wx;
-          m.curPos[i * 2 + 1] = wy;
+        if (scrollPose) {
+          const isRed = scrollPose.color === 'red';
+          const shX = (isRed ? (W - 358) : 358) + state.headTx * 0.35;
+          const shY = 708 + state.headTy * 0.25;
+          const tvx = scrollPose.pawX - shX;
+          const tvy = scrollPose.pawY - shY;
+          const tLen = Math.max(120, Math.hypot(tvx, tvy));
+          const tx = tvx / tLen;
+          const ty = tvy / tLen;
+          const nx = -ty;
+          const ny = tx;
+          const scaleAlong = clamp(tLen / 240.42, 0.88, 1.44);
+          const scalePerp = lerp(1.0, 0.90, clamp((scaleAlong - 1.0) / 0.44, 0, 1));
+          const SQRT1_2 = 0.70710678;
+          for (let i = 0; i < m.vCount; i++) {
+            const dx = m.restPos[i * 2] - 375.0;
+            const dy = m.restPos[i * 2 + 1] - 745.0;
+            const along = (dx - dy) * SQRT1_2;
+            const perp = (dx + dy) * SQRT1_2 * (isRed ? -1.0 : 1.0);
+            m.curPos[i * 2]     = shX + (along * scaleAlong) * tx + (perp * scalePerp) * nx;
+            m.curPos[i * 2 + 1] = shY + (along * scaleAlong) * ty + (perp * scalePerp) * ny;
+          }
+        } else {
+          const r = state.pawRaise;
+          const bob = state.pawLickBob;
+          const shX = 358, shY = 736;
+          const approach = 1.0 - smoothstep(0.24, 1.0, r);
+          const ang = approach * 0.24 - bob * 0.045;
+          const ca = Math.cos(ang), sa = Math.sin(ang);
+          // Starts cleanly above the compass rim (no overlap/ghosting over desk prop!) and kisses pink tongue at r=1.0
+          const tx = -approach * 18 - 4.0 + bob * 3.5;
+          const ty = approach * 40 + 18.0 - bob * 5.5;
+          const sc = 1.0 - approach * 0.03 + bob * 0.012;
+          for (let i = 0; i < m.vCount; i++) {
+            const rx = (m.restPos[i * 2] - shX) * sc;
+            const ry = (m.restPos[i * 2 + 1] - shY) * sc;
+            const armW = smoothstep(744, 676, m.restPos[i * 2 + 1]);
+            const wx = shX + rx * ca - ry * sa + tx * armW;
+            const wy = shY + rx * sa + ry * ca + ty * armW - state.breath * 2.5 * (1 - armW);
+            m.curPos[i * 2] = wx;
+            m.curPos[i * 2 + 1] = wy;
+          }
         }
         uploadMeshPos(m);
       }
@@ -1006,13 +1034,21 @@
 
       // Exact back-to-front painter's order matching home-dual-scrolls.jpg!
       drawStandardMesh(meshes.bg, textures.bg, 1.0);
-      drawStandardMesh(meshes.tasselBlue, textures.tasselBlue, 1.0);
-      drawStandardMesh(meshes.tasselRed, textures.tasselRed, 1.0);
-      drawStandardMesh(meshes.torso, textures.torso, 1.0);
+      const tBlueA = (scrollPose && scrollPose.color === 'blue' && scrollPose.hideTassel) ? 0.0 : 1.0;
+      const tRedA  = (scrollPose && scrollPose.color === 'red'  && scrollPose.hideTassel) ? 0.0 : 1.0;
+      drawStandardMesh(meshes.tasselBlue, textures.tasselBlue, tBlueA);
+      drawStandardMesh(meshes.tasselRed, textures.tasselRed, tRedA);
+
+      const useRightOpenTorso = !!(scrollPose && scrollPose.color === 'red' && scrollPose.armLift > 0.14);
+      drawStandardMesh(meshes.torso, useRightOpenTorso ? textures.torsoRightOpen : textures.torso, 1.0);
 
       // Spine-style crisp forelimb attachment swap (zero ghost overlap over desk prop!)
-      const restAlpha = 1.0 - smoothstep(0.22, 0.38, state.pawRaise);
-      const raisedAlpha = smoothstep(0.26, 0.44, state.pawRaise);
+      const restAlpha = scrollPose
+        ? (scrollPose.color === 'blue' ? (1.0 - smoothstep(0.10, 0.28, scrollPose.armLift)) : 1.0)
+        : (1.0 - smoothstep(0.22, 0.38, state.pawRaise));
+      const raisedAlpha = scrollPose
+        ? smoothstep(0.14, 0.34, scrollPose.armLift)
+        : smoothstep(0.26, 0.44, state.pawRaise);
       drawStandardMesh(meshes.pawLeftRest, textures.pawLeftRest, restAlpha);
 
       // Ears sit cleanly behind the head crown
@@ -1028,7 +1064,7 @@
         : (activeProp === 'tarot' ? textures.propTarot : textures.propCompass);
       drawStandardMesh(meshes.prop, propTex, 1.0);
 
-      // Raised curled paw renders cleanly IN FRONT of lower chest/chin up to the pink tongue!
+      // Raised paw renders cleanly IN FRONT of torso/prop!
       drawStandardMesh(meshes.pawLeftRaised, textures.pawLeftRaised, raisedAlpha);
     }
 
@@ -1124,6 +1160,45 @@
             }
           }, 180);
         });
+      },
+      renderScrollPose(pose) {
+        if (!ready) return;
+        scrollPose = pose;
+        neutralMix = 0;
+        neutralTarget = 0;
+        state.breath = pose.breath || 0;
+        state.headYaw = pose.headYaw || 0;
+        state.headPitch = pose.headPitch || 0;
+        state.headRoll = pose.headRoll || 0;
+        state.headTx = pose.headTx || 0;
+        state.headTy = pose.headTy || 0;
+        state.earLDroop = pose.earLDroop || 0;
+        state.earRDroop = pose.earRDroop || 0;
+        state.eyeOpen = pose.eyeOpen != null ? pose.eyeOpen : 1.0;
+        state.gazeX = clamp(pose.gazeX || 0, -1, 1);
+        state.gazeY = clamp(pose.gazeY || 0, -1, 1);
+        state.jawOpen = 0;
+        state.yawnStart = 0;
+        state.yawnPeak = 0;
+        state.lickLip = 0;
+        state.lickTongue = 0;
+        state.cheekPuff = 0;
+        state.glassesSlip = 0;
+        state.pawRaise = 0;
+        state.pawLickBob = 0;
+        phys.tBlueAng = pose.tBlueAng || 0;
+        phys.tRedAng = pose.tRedAng || 0;
+        phys.earLTwitch = 0;
+        phys.earRTwitch = 0;
+        renderFrame();
+      },
+      clearScrollPose(nudgeSide) {
+        scrollPose = null;
+        neutralMix = 0;
+        neutralTarget = 0;
+        if (nudgeSide === 'blue') phys.tBlueVel += 1.85;
+        else if (nudgeSide === 'red') phys.tRedVel -= 1.85;
+        if (ready) renderFrame();
       },
       getDebugState() {
         return { act: curAct.name, actT: +curAct.t.toFixed(2), ...state };
