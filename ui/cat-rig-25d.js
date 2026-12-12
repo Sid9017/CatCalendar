@@ -29,6 +29,7 @@
     exprEyes:      [440, 416, 712, 512],
     exprMouth:     [436, 496, 716, 676],
     prop:          [436, 590, 716, 824],
+    tableFront:    [172, 740, 980, 864],
   };
 
   const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -369,20 +370,24 @@
       torso:         createGridMesh(gl, RECTS.torso, 12, 8),
       pawLeftRest:   createGridMesh(gl, RECTS.pawLeftRest, 6, 6),
       pawLeftRaised: createGridMesh(gl, RECTS.pawLeftRaised, 8, 8),
+      pawRightRaised:createGridMesh(gl, RECTS.pawLeftRaised, 8, 8),
       earLeft:       createGridMesh(gl, RECTS.earLeft, 6, 6),
       earRight:      createGridMesh(gl, RECTS.earRight, 6, 6),
       head:          createGridMesh(gl, RECTS.head, 20, 16),
       prop:          createGridMesh(gl, RECTS.prop, 2, 2),
+      tableFront:    createGridMesh(gl, RECTS.tableFront, 1, 1),
     };
 
     // Load all textures asynchronously
     const baseDir = options.baseUrl || 'media/rig/';
     const texFiles = {
       bg:            'bg-paper.jpg',
+      tableFront:    'table-front.png',
       tasselBlue:    'tassel-blue.png',
       tasselRed:     'tassel-red.png',
       torso:         'cat-torso.png',
       torsoRightOpen:'cat-torso-right-open.png',
+      torsoBothOpen: 'cat-torso-both-open.png',
       pawLeftRest:   'cat-paw-left-rest.png',
       pawLeftRaised: 'cat-paw-left-raised.png',
       earLeft:       'cat-ear-left.png',
@@ -433,8 +438,9 @@
     let lastTs = 0;
     let simTime = 0;
 
-    // Optional neutral lock (used right before handing off to large-perspective MP4!)
+    // Optional neutral lock / scroll pose / native HD prop-switch transition state
     let scrollPose = null;
+    let propSwitch = null;
     let neutralMix = 0;
     let neutralTarget = 0;
     let neutralResolve = null;
@@ -477,6 +483,7 @@
       glassesSlip: 0,
       pawRaise: 0,      // 0 = resting on table, 1 = curled at mouth
       pawLickBob: 0,    // rhythmic dabbing stroke during paw lick
+      catDuckY: 0,      // vertical duck offset behind teal tablecloth when fetching props under desk!
     };
 
     // ── Autonomous Organic Behavior Director (Blink / Gaze / Doze / Yawn / Lick) ──
@@ -827,10 +834,11 @@
           const upperW = smoothstep(748, 560, ry);
           const dx = (rx - 576) * (0.014 * b + 0.018 * yawnPuff) * upperW;
           const dy = -(5.0 * b + 6.5 * yawnPuff) * upperW;
-          // Follow head lateral shift gently near neck
+          // Follow head lateral shift gently near neck + vertical duck behind table (slight shoulder tuck behind rim!)
           const neckW = smoothstep(690, 555, ry);
-          m.curPos[i * 2] = rx + dx + state.headTx * 0.35 * neckW;
-          m.curPos[i * 2 + 1] = ry + dy + state.headTy * 0.25 * neckW;
+          const duckTuck = 1.0 - smoothstep(10, 140, state.catDuckY) * 0.08;
+          m.curPos[i * 2] = 576.0 + (rx - 576.0 + dx) * duckTuck + state.headTx * 0.35 * neckW;
+          m.curPos[i * 2 + 1] = ry + dy + state.headTy * 0.25 * neckW + state.catDuckY;
         }
         uploadMeshPos(m);
       }
@@ -848,12 +856,12 @@
           const rx = m.restPos[i * 2] - pivX;
           const ry = m.restPos[i * 2 + 1] - pivY;
           m.curPos[i * 2]     = pivX + rx * ca - ry * sa + lift * 14;
-          m.curPos[i * 2 + 1] = pivY + rx * sa + ry * ca - lift * 42;
+          m.curPos[i * 2 + 1] = pivY + rx * sa + ry * ca - lift * 42 + state.catDuckY;
         }
         uploadMeshPos(m);
       }
 
-      // 4. Raised Forearm (lick-paw arc during idle; 2-bone IK tassel-grip arm during native HD scroll pull!)
+      // 4. Raised Forearm(s) (lick-paw arc, scroll-pull IK, OR swipe/two-paw prop cradle!)
       {
         const m = meshes.pawLeftRaised;
         if (scrollPose) {
@@ -878,6 +886,46 @@
             m.curPos[i * 2]     = shX + (along * scaleAlong) * tx + (perp * scalePerp) * nx;
             m.curPos[i * 2 + 1] = shY + (along * scaleAlong) * ty + (perp * scalePerp) * ny;
           }
+        } else if (propSwitch && propSwitch.pawMode === 'swipe') {
+          // Swipe paw horizontally across table from left -> right to bat old prop off the desk!
+          const sp = propSwitch.swipeP; // 0..1
+          const shX = 358, shY = 736;
+          const ang = lerp(-0.14, 0.56, sp);
+          const ca = Math.cos(ang), sa = Math.sin(ang);
+          const tx = lerp(-12, 118, sp);
+          const ty = lerp(12, 74, sp) - Math.sin(sp * Math.PI) * 24;
+          for (let i = 0; i < m.vCount; i++) {
+            const rx = (m.restPos[i * 2] - shX) * 1.04;
+            const ry = (m.restPos[i * 2 + 1] - shY) * 1.04;
+            const armW = smoothstep(744, 668, m.restPos[i * 2 + 1]);
+            m.curPos[i * 2]     = shX + rx * ca - ry * sa + tx * armW;
+            m.curPos[i * 2 + 1] = shY + rx * sa + ry * ca + ty * armW + state.catDuckY;
+          }
+        } else if (propSwitch && propSwitch.pawMode === 'hold') {
+          // Two-paw cradle holding the fetched prop cleanly on left & right sides!
+          const py = propSwitch.holdY;
+          const spread = propSwitch.holdSpread; // extra horizontal offset from prop sides
+          const pawOffY = propSwitch.pawOffY || 0;
+          const pivX = 532, pivY = 602; // white paw tip position in cat-paw-left-raised.png
+          const targetLx = 576 - spread;
+          const targetLy = 720 + py + pawOffY;
+          const dxL = targetLx - pivX;
+          const dyL = targetLy - pivY;
+          const rot = 0.22;
+          const ca = Math.cos(rot), sa = Math.sin(rot);
+          for (let i = 0; i < m.vCount; i++) {
+            const rx = (m.restPos[i * 2] - pivX) * 0.94;
+            const ry = (m.restPos[i * 2 + 1] - pivY) * 0.94;
+            m.curPos[i * 2]     = pivX + dxL + (rx * ca - ry * sa);
+            m.curPos[i * 2 + 1] = pivY + dyL + (rx * sa + ry * ca);
+          }
+          // Mirror cleanly for Right Holding Paw (symmetric across x = 576)!
+          const mr = meshes.pawRightRaised;
+          for (let i = 0; i < mr.vCount; i++) {
+            mr.curPos[i * 2]     = W - m.curPos[i * 2];
+            mr.curPos[i * 2 + 1] = m.curPos[i * 2 + 1];
+          }
+          uploadMeshPos(mr);
         } else {
           const r = state.pawRaise;
           const bob = state.pawLickBob;
@@ -896,7 +944,7 @@
             const wx = shX + rx * ca - ry * sa + tx * armW;
             const wy = shY + rx * sa + ry * ca + ty * armW - state.breath * 2.5 * (1 - armW);
             m.curPos[i * 2] = wx;
-            m.curPos[i * 2 + 1] = wy;
+            m.curPos[i * 2 + 1] = wy + state.catDuckY;
           }
         }
         uploadMeshPos(m);
@@ -906,13 +954,13 @@
       updateEarMesh(meshes.earLeft,  442, 354, -1, state.earLDroop, phys.earLTwitch * (1 - neutralMix));
       updateEarMesh(meshes.earRight, 712, 350, +1, state.earRDroop, phys.earRTwitch * (1 - neutralMix));
 
-      // 6. Head (20x16 2.5D spherical projection + jaw drop + cheek/whisker inertia!)
+      // 6. Head (20x16 2.5D spherical projection + jaw drop + cheek/whisker inertia + vertical duck!)
       {
         const m = meshes.head;
         for (let i = 0; i < m.vCount; i++) {
           const [wx, wy] = projectHeadPoint(m.restPos[i * 2], m.restPos[i * 2 + 1], state);
           m.curPos[i * 2] = wx;
-          m.curPos[i * 2 + 1] = wy;
+          m.curPos[i * 2 + 1] = wy + state.catDuckY;
         }
         uploadMeshPos(m);
       }
@@ -952,9 +1000,28 @@
         const sx = rx * yawScaleX;
         const sy = ry * pitchScaleY;
         m.curPos[i * 2]     = ancX + (sx * ca - sy * sa) - state.headYaw * 14.0 * tipW;
-        m.curPos[i * 2 + 1] = ancY + (sx * sa + sy * ca) + state.headPitch * 22.0 * tipW;
+        m.curPos[i * 2 + 1] = ancY + (sx * sa + sy * ca) + state.headPitch * 22.0 * tipW + state.catDuckY;
       }
       uploadMeshPos(m);
+    }
+
+    function updatePropMeshTransform(tx, ty, sx, sy, rotRad) {
+      const m = meshes.prop;
+      const pivX = 576.0, pivY = 756.0;
+      const ca = Math.cos(rotRad), sa = Math.sin(rotRad);
+      for (let i = 0; i < m.vCount; i++) {
+        const dx = (m.restPos[i * 2] - pivX) * sx;
+        const dy = (m.restPos[i * 2 + 1] - pivY) * sy;
+        m.curPos[i * 2]     = pivX + tx + (dx * ca - dy * sa);
+        m.curPos[i * 2 + 1] = pivY + ty + (dx * sa + dy * ca);
+      }
+      uploadMeshPos(m);
+    }
+
+    function getPropTexture(id) {
+      if (id === 'orb') return textures.propOrb;
+      if (id === 'tarot') return textures.propTarot;
+      return textures.propCompass;
     }
 
     function uploadMeshPos(m) {
@@ -1040,15 +1107,27 @@
       drawStandardMesh(meshes.tasselRed, textures.tasselRed, tRedA);
 
       const useRightOpenTorso = !!(scrollPose && scrollPose.color === 'red' && scrollPose.armLift > 0.14);
-      drawStandardMesh(meshes.torso, useRightOpenTorso ? textures.torsoRightOpen : textures.torso, 1.0);
+      const useBothOpenTorso = !!(propSwitch && propSwitch.bothOpen);
+      const torsoTex = useBothOpenTorso
+        ? textures.torsoBothOpen
+        : (useRightOpenTorso ? textures.torsoRightOpen : textures.torso);
+      drawStandardMesh(meshes.torso, torsoTex, 1.0);
 
       // Spine-style crisp forelimb attachment swap (zero ghost overlap over desk prop!)
-      const restAlpha = scrollPose
-        ? (scrollPose.color === 'blue' ? (1.0 - smoothstep(0.10, 0.28, scrollPose.armLift)) : 1.0)
-        : (1.0 - smoothstep(0.22, 0.38, state.pawRaise));
-      const raisedAlpha = scrollPose
-        ? smoothstep(0.14, 0.34, scrollPose.armLift)
-        : smoothstep(0.26, 0.44, state.pawRaise);
+      let restAlpha;
+      let raisedAlpha;
+      let rightRaisedAlpha = 0.0;
+      if (scrollPose) {
+        restAlpha = scrollPose.color === 'blue' ? (1.0 - smoothstep(0.10, 0.28, scrollPose.armLift)) : 1.0;
+        raisedAlpha = smoothstep(0.14, 0.34, scrollPose.armLift);
+      } else if (propSwitch) {
+        restAlpha = propSwitch.restAlpha;
+        raisedAlpha = propSwitch.raisedLAlpha;
+        rightRaisedAlpha = propSwitch.raisedRAlpha;
+      } else {
+        restAlpha = 1.0 - smoothstep(0.22, 0.38, state.pawRaise);
+        raisedAlpha = smoothstep(0.26, 0.44, state.pawRaise);
+      }
       drawStandardMesh(meshes.pawLeftRest, textures.pawLeftRest, restAlpha);
 
       // Ears sit cleanly behind the head crown
@@ -1058,14 +1137,33 @@
       // Unified 2.5D spherical head with live gaze, eyelid curtain, and mouth expressions
       drawHeadMesh();
 
-      // Active desk prop sits cleanly in front of tablecloth & inner resting paw edges
-      const propTex = activeProp === 'orb'
-        ? textures.propOrb
-        : (activeProp === 'tarot' ? textures.propTarot : textures.propCompass);
-      drawStandardMesh(meshes.prop, propTex, 1.0);
-
-      // Raised paw renders cleanly IN FRONT of torso/prop!
-      drawStandardMesh(meshes.pawLeftRaised, textures.pawLeftRaised, raisedAlpha);
+      // During native HD 4-phase prop-switch:
+      // - When ducking behind / rising from under the table, draw foreground teal tablecloth (`table-front.png`)
+      //   IN FRONT of the ducking cat body so the cat physically ducks down behind the table rim!
+      if (propSwitch) {
+        const { propTexId, propTx, propTy, propSx, propSy, propRot, propAlpha, propBehindTable, tableAlpha } = propSwitch;
+        if (propBehindTable && propAlpha > 0.002) {
+          updatePropMeshTransform(propTx, propTy, propSx, propSy, propRot);
+          drawStandardMesh(meshes.prop, getPropTexture(propTexId), propAlpha);
+          drawStandardMesh(meshes.pawLeftRaised, textures.pawLeftRaised, raisedAlpha);
+          drawStandardMesh(meshes.pawRightRaised, textures.pawLeftRaised, rightRaisedAlpha);
+        }
+        if (tableAlpha > 0.002) {
+          drawStandardMesh(meshes.tableFront, textures.tableFront, tableAlpha);
+        }
+        if (!propBehindTable) {
+          if (propAlpha > 0.002) {
+            updatePropMeshTransform(propTx, propTy, propSx, propSy, propRot);
+            drawStandardMesh(meshes.prop, getPropTexture(propTexId), propAlpha);
+          }
+          drawStandardMesh(meshes.pawLeftRaised, textures.pawLeftRaised, raisedAlpha);
+          drawStandardMesh(meshes.pawRightRaised, textures.pawLeftRaised, rightRaisedAlpha);
+        }
+      } else {
+        updatePropMeshTransform(0, 0, 1, 1, 0);
+        drawStandardMesh(meshes.prop, getPropTexture(activeProp), 1.0);
+        drawStandardMesh(meshes.pawLeftRaised, textures.pawLeftRaised, raisedAlpha);
+      }
     }
 
     function loop(ts) {
@@ -1198,6 +1296,194 @@
         neutralTarget = 0;
         if (nudgeSide === 'blue') phys.tBlueVel += 1.85;
         else if (nudgeSide === 'red') phys.tRedVel -= 1.85;
+        if (ready) renderFrame();
+      },
+      // Native 1152x864 @ 60fps 4-Phase Cat Prop-Switch Choreography:
+      //   1. Cat playfully swipes old prop off the right edge of the table with its paw
+      //   2. Cat ducks down behind the teal tablecloth (only fluffy ear tips peeking!) & rummages
+      //   3. Cat rises back up from under the table holding the new prop with BOTH paws & proud ^_^ smile
+      //   4. Cat gently places the new prop down on the table and settles back to idle
+      // ZERO 292x257 upscaled sprite-sheet blur — 100% locked native 1152x864 pixel resolution!
+      renderPropSwitch(fromProp, toProp, t, dir = 1) {
+        if (!ready) return;
+        const u = clamp(t, 0, 1);
+        activeProp = u >= 0.50 ? toProp : fromProp;
+        neutralMix = 0;
+        neutralTarget = 0;
+
+        let catDuckY = 0;
+        let headYaw = 0, headPitch = 0, headRoll = 0, headTx = 0, headTy = 0;
+        let earLDroop = 0, earRDroop = 0;
+        let eyeOpen = 1.0, gazeX = 0, gazeY = 0;
+        let breath = 0;
+
+        let pawMode = 'none';
+        let swipeP = 0, holdY = 0, holdSpread = 86, pawOffY = 0;
+        let restAlpha = 1.0, raisedLAlpha = 0.0, raisedRAlpha = 0.0;
+        let bothOpen = false;
+        let tableAlpha = 0.0;
+        let propTexId = fromProp;
+        let propTx = 0, propTy = 0, propSx = 1.0, propSy = 1.0, propRot = 0.0, propAlpha = 1.0;
+        let propBehindTable = false;
+
+        if (u < 0.28) {
+          // ── PHASE 1 (0.00..0.28): Mischievous paw swipe bats old prop cleanly off the right edge! ──
+          const p = u / 0.28;
+          const env = Math.sin(p * Math.PI);
+          pawMode = 'swipe';
+          swipeP = smoothstep(0.06, 0.86, p);
+          restAlpha = 1.0 - smoothstep(0.02, 0.14, p) * (1.0 - smoothstep(0.84, 0.98, p));
+          raisedLAlpha = smoothstep(0.04, 0.16, p) * (1.0 - smoothstep(0.82, 0.98, p));
+          // Prop sits until paw touches it at p=0.42, then tumbles & flies off right edge!
+          const hit = clamp((p - 0.38) / 0.62, 0, 1);
+          const hitEase = hit * hit * (1.6 - 0.6 * hit);
+          propTexId = fromProp;
+          propTx = hitEase * 560;
+          propTy = -Math.sin(hit * Math.PI) * 52 + hit * hit * 110;
+          propRot = hitEase * 0.58;
+          propSx = propSy = lerp(1.0, 0.84, hit);
+          propAlpha = 1.0 - smoothstep(0.72, 1.0, hit);
+
+          headYaw = 0.16 * env;
+          headPitch = 0.10 * env;
+          headRoll = 0.05 * env;
+          headTx = 8 * env;
+          headTy = 5 * env;
+          eyeOpen = lerp(1.0, 0.58, env); // mischievous narrowed squint!
+          gazeX = lerp(0.1, 0.85, smoothstep(0.2, 0.9, p));
+          gazeY = 0.52 * env;
+          earLDroop = -0.04 * env;
+          earRDroop = 0.03 * env;
+        } else if (u < 0.54) {
+          // ── PHASE 2 (0.28..0.54): Duck smoothly down behind teal tablecloth & rummage under desk! ──
+          const p = (u - 0.28) / 0.26;
+          const duckDown = smoothstep(0.0, 0.62, p);
+          const rummage = smoothstep(0.50, 1.0, p);
+          const wig = Math.sin((p - 0.50) * Math.PI * 5.0) * rummage;
+          catDuckY = duckDown * 384.0 + Math.sin((p - 0.50) * Math.PI * 7.0) * 8.0 * rummage;
+          tableAlpha = smoothstep(0.0, 0.18, p);
+          propAlpha = 0.0;
+          restAlpha = 1.0 - smoothstep(0.05, 0.35, p);
+          bothOpen = p > 0.35;
+
+          headPitch = 0.18 * duckDown;
+          headRoll = wig * 0.07;
+          headTx = wig * 16.0;
+          eyeOpen = lerp(1.0, 0.18, smoothstep(0.18, 0.55, p));
+          gazeY = 0.72 * duckDown;
+          earLDroop = 0.06 * duckDown + wig * 0.06;
+          earRDroop = 0.06 * duckDown - wig * 0.06;
+        } else if (u < 0.86) {
+          // ── PHASE 3 (0.54..0.86): Rise up from under table holding new prop with BOTH paws & proud ^_^ smile! ──
+          const p = (u - 0.54) / 0.32;
+          const rise = easeOutCubic(clamp(p / 0.64, 0, 1));
+          const presentBob = Math.sin(clamp((p - 0.52) / 0.48, 0, 1) * Math.PI);
+          catDuckY = lerp(384.0, 0.0, rise) - presentBob * 8.0;
+          tableAlpha = 1.0;
+          bothOpen = true;
+          restAlpha = 0.0;
+
+          pawMode = 'hold';
+          const propEmergence = easeOutCubic(clamp(p / 0.70, 0, 1));
+          holdY = lerp(190.0, -54.0, propEmergence) - presentBob * 10.0;
+          holdSpread = toProp === 'orb' ? 76.0 : 92.0;
+          pawOffY = toProp === 'orb' ? -24.0 : 22.0;
+          raisedLAlpha = smoothstep(0.16, 0.34, p);
+          raisedRAlpha = smoothstep(0.16, 0.34, p);
+
+          propTexId = toProp;
+          propTx = 0;
+          propTy = holdY;
+          propSx = propSy = lerp(0.90, 1.06, propEmergence) + presentBob * 0.025;
+          propRot = Math.sin(p * Math.PI * 2.0) * 0.025;
+          propAlpha = smoothstep(0.10, 0.28, p);
+          // Physically emerge from behind teal tablecloth rim, then clear over rim cleanly!
+          propBehindTable = p < 0.38;
+
+          // Proud happy ^_^ closed-eye smile at presentation peak!
+          const smileEnv = smoothstep(0.38, 0.62, p);
+          eyeOpen = lerp(0.85, 0.0, smileEnv);
+          headPitch = lerp(0.12, -0.05, rise) - presentBob * 0.04;
+          headRoll = Math.sin(p * Math.PI * 2.0) * 0.035;
+          headTy = -presentBob * 5.0;
+          gazeY = lerp(0.55, 0.25, rise);
+          earLDroop = -0.05 * smileEnv;
+          earRDroop = -0.05 * smileEnv;
+          breath = 0.32 * smileEnv;
+        } else {
+          // ── PHASE 4 (0.86..1.00): Gently place new prop onto table & return both paws to rest! ──
+          const p = (u - 0.86) / 0.14;
+          const place = smoothstep(0.0, 0.78, p);
+          const cushion = Math.sin(clamp((p - 0.62) / 0.38, 0, 1) * Math.PI);
+          catDuckY = 0;
+          tableAlpha = 1.0 - smoothstep(0.35, 0.85, p);
+          bothOpen = p < 0.58;
+          restAlpha = smoothstep(0.42, 0.86, p);
+
+          pawMode = 'hold';
+          holdY = lerp(-54.0, 4.0, place);
+          holdSpread = lerp(toProp === 'orb' ? 76.0 : 92.0, 128.0, place);
+          pawOffY = toProp === 'orb' ? lerp(-24.0, 18.0, place) : 22.0;
+          raisedLAlpha = 1.0 - smoothstep(0.34, 0.74, p);
+          raisedRAlpha = 1.0 - smoothstep(0.34, 0.74, p);
+
+          propTexId = toProp;
+          propTx = 0;
+          propTy = lerp(-54.0, 0.0, place);
+          propSx = lerp(1.06, 1.0, place) + cushion * 0.035;
+          propSy = lerp(1.06, 1.0, place) - cushion * 0.03;
+          propRot = 0;
+          propAlpha = 1.0;
+          propBehindTable = false;
+
+          // Eyes open happily back to warm alert amber!
+          eyeOpen = smoothstep(0.15, 0.85, p);
+          headPitch = lerp(-0.04, 0.0, p);
+          gazeY = lerp(0.32, 0.0, p);
+        }
+
+        propSwitch = {
+          fromProp, toProp, t: u, dir,
+          pawMode, swipeP, holdY, holdSpread, pawOffY,
+          restAlpha, raisedLAlpha, raisedRAlpha, bothOpen, tableAlpha,
+          propTexId, propTx, propTy, propSx, propSy, propRot, propAlpha, propBehindTable,
+        };
+
+        state.catDuckY = catDuckY;
+        state.breath = breath;
+        state.headYaw = headYaw;
+        state.headPitch = headPitch;
+        state.headRoll = headRoll;
+        state.headTx = headTx;
+        state.headTy = headTy;
+        state.earLDroop = earLDroop;
+        state.earRDroop = earRDroop;
+        state.eyeOpen = clamp(eyeOpen, 0, 1);
+        state.gazeX = clamp(gazeX, -1, 1);
+        state.gazeY = clamp(gazeY, -1, 1);
+        state.jawOpen = 0;
+        state.yawnStart = 0;
+        state.yawnPeak = 0;
+        state.lickLip = 0;
+        state.lickTongue = 0;
+        state.cheekPuff = 0;
+        state.glassesSlip = 0;
+        state.pawRaise = 0;
+        state.pawLickBob = 0;
+        phys.tBlueAng = Math.sin(u * Math.PI * 3.0) * 0.055;
+        phys.tRedAng  = -Math.sin(u * Math.PI * 3.0) * 0.055;
+        phys.earLTwitch = 0;
+        phys.earRTwitch = 0;
+        renderFrame();
+      },
+      clearPropSwitch(finalProp) {
+        propSwitch = null;
+        state.catDuckY = 0;
+        if (finalProp) activeProp = finalProp;
+        neutralMix = 0;
+        neutralTarget = 0;
+        phys.tBlueVel += 0.7;
+        phys.tRedVel -= 0.7;
         if (ready) renderFrame();
       },
       getDebugState() {

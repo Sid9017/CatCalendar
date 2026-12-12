@@ -23,6 +23,14 @@ fn resource(path: &str) -> Option<(&'static str, &'static [u8])> {
             "text/javascript; charset=utf-8",
             include_bytes!("../ui/cat-rig-25d.js"),
         ),
+        "/tarot-hearthstone.js" => (
+            "text/javascript; charset=utf-8",
+            include_bytes!("../ui/tarot-hearthstone.js"),
+        ),
+        "/divination.js" => (
+            "text/javascript; charset=utf-8",
+            include_bytes!("../ui/divination.js"),
+        ),
         "/cat-calendar.js" => (
             "text/javascript; charset=utf-8",
             include_bytes!("../ui/cat-calendar.js"),
@@ -95,6 +103,14 @@ fn resource(path: &str) -> Option<(&'static str, &'static [u8])> {
             "image/png",
             include_bytes!("../ui/media/rig/cat-torso-right-open.png"),
         ),
+        "/media/rig/cat-torso-both-open.png" => (
+            "image/png",
+            include_bytes!("../ui/media/rig/cat-torso-both-open.png"),
+        ),
+        "/media/rig/table-front.png" => (
+            "image/png",
+            include_bytes!("../ui/media/rig/table-front.png"),
+        ),
         "/media/rig/roller-blue.png" => (
             "image/png",
             include_bytes!("../ui/media/rig/roller-blue.png"),
@@ -140,6 +156,36 @@ fn resource(path: &str) -> Option<(&'static str, &'static [u8])> {
         "/media/lucky-cat-wave.mp4" => (
             "video/mp4",
             include_bytes!("../ui/media/lucky-cat-wave.mp4"),
+        ),
+
+        // LUNA 78-Card Tarot Deck Atlas + Clean Desk + Physical Card Back + Top Cat Paws
+        "/media/tarot/luna-deck-atlas.jpg" => (
+            "image/jpeg",
+            include_bytes!("../ui/media/tarot/luna-deck-atlas.jpg"),
+        ),
+        "/media/tarot/tarot-desk-clean.jpg" => (
+            "image/jpeg",
+            include_bytes!("../ui/media/tarot/tarot-desk-clean.jpg"),
+        ),
+        "/media/tarot/tarot-paws-top.png" => (
+            "image/png",
+            include_bytes!("../ui/media/tarot/tarot-paws-top.png"),
+        ),
+        "/media/tarot/tarot-card-back.png" => (
+            "image/png",
+            include_bytes!("../ui/media/tarot/tarot-card-back.png"),
+        ),
+        "/media/tarot/tarot-prop-bell.png" => (
+            "image/png",
+            include_bytes!("../ui/media/tarot/tarot-prop-bell.png"),
+        ),
+        "/media/tarot/tarot-prop-hourglass.png" => (
+            "image/png",
+            include_bytes!("../ui/media/tarot/tarot-prop-hourglass.png"),
+        ),
+        "/media/tarot/tarot-prop-book.png" => (
+            "image/png",
+            include_bytes!("../ui/media/tarot/tarot-prop-book.png"),
         ),
 
         // 1152x864 @ 60fps texture-locked Nano Banana scroll animations + HD plain/art masters
@@ -309,6 +355,8 @@ fn all_embedded_resources_resolve() {
         "/index.html",
         "/screen.css",
         "/cat-rig-25d.js",
+        "/tarot-hearthstone.js",
+        "/divination.js",
         "/cat-calendar.js",
         "/fonts/lxgw-wenkai-tc-bold.woff2",
         "/fonts/grenze-gotisch.ttf",
@@ -322,6 +370,8 @@ fn all_embedded_resources_resolve() {
         "/media/rig/tassel-red.png",
         "/media/rig/cat-torso.png",
         "/media/rig/cat-torso-right-open.png",
+        "/media/rig/cat-torso-both-open.png",
+        "/media/rig/table-front.png",
         "/media/rig/roller-blue.png",
         "/media/rig/roller-red.png",
         "/media/rig/cat-paw-left-rest.png",
@@ -335,6 +385,13 @@ fn all_embedded_resources_resolve() {
         "/media/rig/prop-orb.png",
         "/media/rig/prop-tarot.png",
         "/media/lucky-cat-wave.mp4",
+        "/media/tarot/luna-deck-atlas.jpg",
+        "/media/tarot/tarot-desk-clean.jpg",
+        "/media/tarot/tarot-paws-top.png",
+        "/media/tarot/tarot-card-back.png",
+        "/media/tarot/tarot-prop-bell.png",
+        "/media/tarot/tarot-prop-hourglass.png",
+        "/media/tarot/tarot-prop-book.png",
         "/media/paw-today-stamp.png",
     ] {
         let res = resource(path);

@@ -5,12 +5,14 @@ top-down workbenches (compass / orb / tarot), replacing CSS scale + black fade.
 Usage: python render_cameras.py OUT_DIR  (e.g. design/miaoli/assets)
 """
 from pathlib import Path
+import os
 import subprocess
 import sys
 import cv2 as cv
 import numpy as np
 
 ROOT = Path(__file__).resolve().parent
+HD_CAM_DIR = Path(os.environ['CAM_HD_SHEETS_DIR']) if os.environ.get('CAM_HD_SHEETS_DIR') else None
 W, H, FPS = 1152, 864, 48
 Y_GRID, X_GRID = np.mgrid[:H, :W].astype(np.float32)
 
@@ -49,9 +51,12 @@ def extract_6_panels_4x3(path):
             y1 = int(round((r + 1) * ch)) - my
             x0 = int(round(c * cw)) + mx
             x1 = int(round((c + 1) * cw)) - mx
-            up = cv.resize(img[y0:y1, x0:x1], (W, H), interpolation=cv.INTER_LANCZOS4)
-            blur = cv.GaussianBlur(up, (0, 0), 1.1)
-            sharp = cv.addWeighted(up, 1.28, blur, -0.28, 0)
+            cell = img[y0:y1, x0:x1]
+            interp = cv.INTER_AREA if cell.shape[1] >= W else cv.INTER_LANCZOS4
+            up = cv.resize(cell, (W, H), interpolation=interp)
+            blur = cv.GaussianBlur(up, (0, 0), 1.0)
+            usm = 1.10 if cell.shape[1] >= W else 1.28
+            sharp = cv.addWeighted(up, usm, blur, -(usm - 1.0), 0)
             panels.append(sharp)
     return panels
 
@@ -109,7 +114,7 @@ def write_mp4(frames, out_path):
         'ffmpeg', '-loglevel', 'error', '-y',
         '-f', 'rawvideo', '-pix_fmt', 'bgr24', '-s', f'{W}x{H}', '-r', str(FPS),
         '-i', 'pipe:0', '-an',
-        '-c:v', 'libx264', '-preset', 'fast', '-crf', '16',
+        '-c:v', 'libx264', '-preset', 'slow', '-crf', '14',
         '-pix_fmt', 'yuv420p', '-movflags', '+faststart',
         str(out_path),
     ]
@@ -124,7 +129,12 @@ def build_camera(name, home_file, scene_file, sheet_file, out_dir):
     home = cv.imread(str(out_dir / home_file))
     scene = cv.imread(str(out_dir / scene_file))
     assert home is not None and scene is not None
-    panels = extract_6_panels_4x3(ROOT / 'poses' / sheet_file)
+    sheet_path = ROOT / 'poses' / sheet_file
+    if HD_CAM_DIR:
+        hd_cand = HD_CAM_DIR / (Path(sheet_file).stem + '.png')
+        if hd_cand.exists():
+            sheet_path = hd_cand
+    panels = extract_6_panels_4x3(sheet_path)
     # Lock endpoints 1:1 to the exact 1152x864 home & top-down masters (0px jump!)
     seq = [home.copy(), panels[1], panels[2], panels[3], panels[4], scene.copy()]
 

@@ -7,35 +7,15 @@
 <link rel="stylesheet" href="screen.css">
 <script defer src="vendor/lunar.js"></script>
 <script defer src="cat-rig-25d.js"></script>
+<script defer src="tarot-hearthstone.js"></script>
+<script defer src="divination.js"></script>
 <script defer src="cat-calendar.js"></script>
 </head>
 <body>
 <main class="r36s-screen" id="screen" aria-label="喵历">
-  <!-- Shared 60fps Pre-Baked Static Fractal Ink-Bleed SVG Filters (full-size textures prevent WKWebView feImage clipping!) -->
+  <!-- Shared 60fps Pre-Baked Static Fractal Ink-Bleed SVG Filter for Mingpan Scroll Calligraphy -->
   <svg width="640" height="480" style="position:absolute;left:-9999px;top:-9999px;pointer-events:none;visibility:hidden" aria-hidden="true">
     <defs>
-      <!-- Blue UI (Curved Ribbon Title, Gothic Calendar, Cat Paw, Baroque Astrolabe; weathered foil mask is GPU-accelerated via CSS mask-image) -->
-      <filter id="inkUiBlue" x="-4%" y="-4%" width="108%" height="108%" color-interpolation-filters="sRGB">
-        <feImage id="feCloudBlue" x="0" y="0" width="640" height="480" preserveAspectRatio="none" result="cloud"/>
-        <feColorMatrix id="cmUiBlue" in="cloud" type="matrix"
-          values="0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  2.8 0 0 0 -2.4" result="inkMask"/>
-        <feDisplacementMap id="dmUiBlue" in="SourceGraphic" in2="cloud" scale="5" xChannelSelector="R" yChannelSelector="G" result="bleed"/>
-        <feComposite in="bleed" in2="inkMask" operator="in"/>
-      </filter>
-
-      <!-- Red UI (Bold Matte Weathered Gold Huangli + Ancient Water Clock) -->
-      <filter id="inkUiRed" x="-4%" y="-4%" width="108%" height="108%" color-interpolation-filters="sRGB">
-        <feImage id="feCloudRed" x="0" y="0" width="640" height="480" preserveAspectRatio="none" result="cloud"/>
-        <feColorMatrix id="cmUiRed" in="cloud" type="matrix"
-          values="0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  2.8 0 0 0 -2.4" result="inkMask"/>
-        <feImage id="feWearRed" x="0" y="0" width="640" height="480" preserveAspectRatio="none" result="wear"/>
-        <feColorMatrix in="wear" type="matrix"
-          values="0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  1.20 0 0 0 0.42" result="wearMask"/>
-        <feDisplacementMap id="dmUiRed" in="SourceGraphic" in2="cloud" scale="5" xChannelSelector="R" yChannelSelector="G" result="bleed"/>
-        <feComposite in="bleed" in2="wearMask" operator="in" result="aged"/>
-        <feComposite in="aged" in2="inkMask" operator="in"/>
-      </filter>
-
       <!-- Mingpan Xuan-Paper Scroll Marauder's Map Brush Ink-Bleed + Paper-Grain Wear -->
       <filter id="inkMpPaper" x="-6%" y="-6%" width="112%" height="112%" color-interpolation-filters="sRGB">
         <feImage id="feCloudMp" x="0" y="0" width="640" height="480" preserveAspectRatio="none" result="cloudRaw"/>
@@ -132,15 +112,15 @@
               fill="currentColor" fill-opacity="0.82"/>
             <text id="clockWeekText" class="gothic-font" x="120" y="156.5" fill="currentColor" stroke="currentColor" stroke-width="0.2" font-size="12.8" font-weight="700" letter-spacing="1.1" text-anchor="middle" dominant-baseline="central">Wed</text>
           </g>
-          <g id="clockHourHand" style="transform-origin:120px 120px;color:#d8e1ec">
+          <g id="clockHourHand" style="color:#d8e1ec">
             <path d="M120,126 L117.5,112 L119,82 L120,76 L121,82 L122.5,112 Z" fill="currentColor"/>
             <circle cx="120" cy="88" r="3.6" fill="#132540" stroke="currentColor" stroke-width="1.6"/>
           </g>
-          <g id="clockMinuteHand" style="transform-origin:120px 120px;color:#d8e1ec">
+          <g id="clockMinuteHand" style="color:#d8e1ec">
             <path d="M120,130 L118.4,114 L119.2,58 L120,50 L120.8,58 L121.6,114 Z" fill="currentColor"/>
             <polygon points="120,62 122.8,67 120,72 117.2,67" fill="#132540" stroke="currentColor" stroke-width="1.2"/>
           </g>
-          <g id="clockSecondHand" style="transform-origin:120px 120px;color:#c3d0e0">
+          <g id="clockSecondHand" style="color:#c3d0e0">
             <line x1="120" y1="136" x2="120" y2="46" stroke="currentColor" stroke-width="1.05" stroke-opacity="0.88"/>
             <circle cx="120" cy="136" r="2.2" fill="currentColor"/>
           </g>
@@ -223,59 +203,105 @@
     </div>
   </div>
 
-  <!-- Top-Down Mode 1: Mingpan (Select 4 methods directly via joystick cursor on the 4 hand-painted desk props!) -->
+  <!-- Top-Down Mode 1: Mingpan (4 Interactive Chinese Divination Rituals on Xuan Paper) -->
   <div class="topdown-layer" id="tdCompass">
     <img class="topdown-bg" src="media/scene-mingpan.jpg" alt="命盘俯视桌面">
     <div class="desk-ui">
-      <button class="mp-prop-btn label-top selected cursor-on" data-mp="bazi" data-label="四柱八字" title="玉印 · 四柱八字"
+      <svg class="mp-compass-spin" id="mpCompassSpin" viewBox="0 0 180 180" fill="none" aria-hidden="true">
+        <circle cx="90" cy="90" r="76" stroke="#f0d28a" stroke-width="1.4" stroke-dasharray="6 8" stroke-opacity="0.72"/>
+        <circle cx="90" cy="90" r="52" stroke="#f0d28a" stroke-width="1" stroke-dasharray="3 6" stroke-opacity="0.55"/>
+        <path d="M90,18 L94,90 L90,162 L86,90 Z" fill="#f2d68e" fill-opacity="0.65"/>
+        <circle cx="90" cy="90" r="5" fill="#f7e2a8"/>
+      </svg>
+      <button class="mp-prop-btn selected cursor-on" data-mp="bazi" aria-label="玉印 · 四柱八字"
         style="left:34px;top:254px;width:68px;height:80px"><img src="media/mp-prop-bazi.png" alt=""></button>
-      <button class="mp-prop-btn" data-mp="liuyao" data-label="六爻" title="三錢 · 六爻"
+      <button class="mp-prop-btn" data-mp="liuyao" aria-label="三錢 · 六爻"
         style="left:106px;top:268px;width:64px;height:80px"><img src="media/mp-prop-liuyao.png" alt=""></button>
-      <button class="mp-prop-btn lower-row" data-mp="meihua" data-label="梅花易數" title="梅枝 · 梅花易數"
+      <button class="mp-prop-btn" data-mp="meihua" aria-label="梅枝 · 梅花易數"
         style="left:32px;top:326px;width:80px;height:108px"><img src="media/mp-prop-meihua.png" alt=""></button>
-      <button class="mp-prop-btn lower-row" data-mp="qimen" data-label="奇門遁甲" title="九宮 · 奇門遁甲"
+      <button class="mp-prop-btn" data-mp="qimen" aria-label="九宮 · 奇門遁甲"
         style="left:98px;top:366px;width:68px;height:70px"><img src="media/mp-prop-qimen.png" alt=""></button>
 
       <div class="mp-paper" id="mpPaper"></div>
       <div class="explain-bar">
-        <span class="explain-badge" id="mpBadge">搖桿光標</span>
-        <span id="mpExplain">移動搖桿光標點選桌面玉印、三錢、梅枝或九宮切換四法，懸停宣紙墨字可看明文解釋。</span>
+        <span class="explain-badge" id="mpBadge">四柱排盤</span>
+        <span id="mpExplain">撥定出生年月日時辰點「落印排盤」，或點左側四道具切換六爻擲錢、梅花易數與奇門遁甲。</span>
       </div>
     </div>
   </div>
 
-  <!-- Top-Down Mode 2: Crystal Ball -->
-  <div class="topdown-layer" id="tdOrb">
-    <img class="topdown-bg" src="media/scene-orb.jpg" alt="水晶球俯视桌面">
-    <div class="desk-ui">
-      <div class="sub-nav" id="orbSubNav">
-        <button class="sub-pill active" data-orb="daily">当日星座运势</button>
-        <button class="sub-pill" data-orb="natal">本命四象人生分析</button>
-      </div>
-      <button class="elem-btn" style="left:41px;top:114px" data-elem="fire" title="火象能量"></button>
-      <button class="elem-btn" style="left:306px;top:114px" data-elem="earth" title="土象能量"></button>
-      <button class="elem-btn" style="left:41px;top:358px" data-elem="air" title="风象能量"></button>
-      <button class="elem-btn" style="left:306px;top:358px" data-elem="water" title="水象能量"></button>
-      <div class="orb-paper" id="orbPaper"></div>
-      <div class="explain-bar">
-        <span class="explain-badge" id="orbBadge">星象明文</span>
-        <span id="orbExplain">悬停左侧桌面的火/土/风/水四元素徽记，或切换「当日运势 / 本命四象分析」查看解读。</span>
-      </div>
-    </div>
-  </div>
-
-  <!-- Top-Down Mode 3: Tarot Desk -->
+  <!-- Top-Down Mode 2: LUNA 78-Card Tarot Desk (Hearthstone Golden VFX + Upright Hourglass / Marauder's Map Bell / Tom Riddle's Diary) -->
   <div class="topdown-layer" id="tdTarot">
-    <img class="topdown-bg" src="media/scene-tarot.jpg" alt="塔罗牌俯视桌面">
+    <svg width="0" height="0" style="position:absolute;pointer-events:none" aria-hidden="true">
+      <defs>
+        <!-- Harry Potter Marauder's Map organic capillary ink vanish & bloom filter -->
+        <filter id="inkTarotMap" x="-16%" y="-30%" width="132%" height="160%" color-interpolation-filters="sRGB">
+          <feTurbulence type="fractalNoise" baseFrequency="0.07 0.11" numOctaves="3" seed="19" result="noise"/>
+          <feDisplacementMap id="dmTarotMap" in="SourceGraphic" in2="noise" scale="0" xChannelSelector="R" yChannelSelector="G" result="disp"/>
+          <feGaussianBlur id="gbTarotMap" in="disp" stdDeviation="0" result="blur"/>
+          <feColorMatrix id="cmTarotMap" in="noise" type="matrix" values="0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  3.4 0 0 0 2.0" result="mask"/>
+          <feComposite in="blur" in2="mask" operator="in"/>
+        </filter>
+      </defs>
+    </svg>
+    <img class="topdown-bg" src="media/tarot/tarot-desk-clean.jpg" alt="塔罗牌俯视桌面">
     <div class="desk-ui">
-      <div class="sub-nav">
-        <button class="sub-pill active" id="tarotResetBtn">重新洗牌 (3张牌阵)</button>
-      </div>
+      <!-- 8 Physical LUNA P80 Fan Cards (exact 70:135 proportion) -->
       <div class="tarot-fan-hit" id="tarotFan"></div>
+      <!-- Cat Paws Resting Over Upper Fan Edge (Hovered Card Lifts Above!) -->
+      <img class="tarot-paws-top" src="media/tarot/tarot-paws-top.png" alt="" aria-hidden="true">
+      <!-- 3 Exact 70:135 Gold Card Slots Displaying 100% Untouched Original LUNA Tarot Art -->
       <div class="tarot-slots" id="tarotSlots"></div>
+      <!-- Marauder's Map Gold Spread Inscription Cleanly Below Star Divider -->
+      <div class="tarot-spread-caption" id="tarotSpreadCaption">現況 · 阻力 · 指引</div>
+
+      <!-- Diegetic Desk Prop 1 (Top-Left): Upright Standing Watercolor Hourglass (Flip Upside-Down to Reshuffle) -->
+      <button class="tarot-prop-btn tarot-hourglass" id="tarotHourglassProp" aria-label="銅星沙漏 · 倒轉洗牌">
+        <img src="media/tarot/tarot-prop-hourglass.png" alt="" draggable="false">
+      </button>
+
+      <!-- Diegetic Desk Prop 2 (Left): Top-Down Hand-Painted Brass Service Bell (Ring to Switch Spread with Marauder's Map Ink VFX) -->
+      <button class="tarot-prop-btn tarot-bell" id="tarotBellProp" aria-label="黃銅桌鈴 · 切換牌陣">
+        <img src="media/tarot/tarot-prop-bell.png" alt="" draggable="false">
+      </button>
+
+      <!-- Diegetic Desk Prop 3 (Right): Top-Down Hand-Painted Leather Tarot Diary (Hearthstone Pack Open + Tom Riddle's Diary Ink Reading) -->
+      <button class="tarot-prop-btn tarot-book" id="tarotBookProp" aria-label="秘儀星諭典籍 · 翻卷解讀抽牌結果">
+        <img src="media/tarot/tarot-prop-book.png" alt="" draggable="false">
+      </button>
+
+      <!-- Flying 3D Card Sprite for Hearthstone Parabolic Flight & 180deg Flip -->
+      <div class="tarot-flight-card" id="tarotFlightCard" aria-hidden="true">
+        <div class="tf-back" id="tarotFlightBack"></div>
+        <div class="tf-front" id="tarotFlightFront"></div>
+      </div>
+
+      <!-- 3D Floating Hearthstone Pack-Open x Tom Riddle's Diary Reading Book (Click Book to Close & Return!) -->
+      <div class="tarot-diary-overlay" id="tarotDiaryOverlay">
+        <div class="diary-shadow" id="diaryShadow"></div>
+        <div class="diary-stage" id="diaryStage" role="button" tabindex="0" aria-label="輕點書本闔上典籍">
+          <div class="diary-book" id="diaryBook">
+            <div class="diary-spread">
+              <div class="diary-page diary-page-left" id="diaryLeftPage"></div>
+              <div class="diary-spine" aria-hidden="true"></div>
+              <div class="diary-page diary-page-right" id="diaryRightPage"></div>
+            </div>
+            <div class="diary-front-cover" id="diaryFrontCover" aria-hidden="true">
+              <div class="diary-cover-outer">
+                <img src="media/tarot/tarot-prop-book.png" alt="" draggable="false">
+              </div>
+              <div class="diary-cover-inner"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 60fps Additive Hearthstone Golden Particle, Pack God-Rays & Shockwave Canvas (renders OVER open diary for true magic burst!) -->
+      <canvas class="tarot-fx-canvas" id="tarotFxCanvas" width="1280" height="960" aria-hidden="true"></canvas>
+
       <div class="explain-bar">
-        <span class="explain-badge" id="tarotBadge">塔罗指引</span>
-        <span id="tarotExplain">在上方牌扇点选（或按 A）依次抽出 3 张牌放入「现况 / 阻力 / 下一步」，悬停已翻开牌面看明文解读。</span>
+        <span class="explain-badge" id="tarotBadge">塔羅指引</span>
+        <span id="tarotExplain">從上方牌扇擇取三牌翻開 LUNA 原版牌面；倒轉沙漏洗牌、拍銅鈴換牌陣、翻右桌典籍聆聽墨跡解讀。</span>
       </div>
     </div>
   </div>

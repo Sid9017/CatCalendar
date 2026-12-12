@@ -104,8 +104,11 @@ body {
   height: 100%;
   pointer-events: none;
 }
-#fsBlue .blue-ui { filter: url(#inkUiBlue); }
-#fsRed  .red-ui  { filter: url(#inkUiRed); }
+/* Both Blue & Red UI layers stay permanently on native Retina GPU layers (0px filter-switch shift, 60fps fade-in!) */
+#fsBlue .blue-ui > *,
+#fsRed  .red-ui  > * {
+  will-change: opacity;
+}
 
 .gothic-font {
   font-family: 'Grenze Gotisch', "Palatino Linotype", Georgia, serif;
@@ -290,14 +293,13 @@ body {
   z-index: 2;
   pointer-events: none;
   opacity: 0;
-  filter: blur(2px);
+  will-change: opacity;
   -webkit-mask-image: radial-gradient(ellipse 96% 96% at 50% 50%, #000 84%, transparent 100%);
   mask-image: radial-gradient(ellipse 96% 96% at 50% 50%, #000 84%, transparent 100%);
-  transition: opacity 0.72s ease, filter 0.72s ease;
+  transition: opacity 0.72s ease;
 }
 .red-lucky-cat.active {
   opacity: 1;
-  filter: blur(0px);
 }
 
 .red-ui {
@@ -313,8 +315,14 @@ body {
   pointer-events: none;
 }
 .matte-gold-yang {
-  color: #e8cc7c;
-  -webkit-text-stroke: 0.45px rgba(232, 204, 124, 0.72);
+  background-color: #ebd082;
+  background-image: var(--gold-mottle, none);
+  background-size: 108px 108px;
+  background-blend-mode: multiply;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  -webkit-text-fill-color: transparent;
 }
 .matte-gold-yin {
   display: inline-flex;
@@ -486,6 +494,9 @@ body {
   justify-content: center;
   border: 1.8px solid #e8cc7c;
   border-radius: 2px;
+  background: transparent;
+  color: #ebd082;
+  -webkit-text-fill-color: #ebd082;
 }
 
 /* ── Top-Down Modes (driven by Nano Banana 48fps hand-drawn camera crane videos) ── */
@@ -540,24 +551,6 @@ body {
   opacity: 0;
   transition: opacity 0.22s ease, filter 0.22s ease;
 }
-.mp-prop-btn::after {
-  content: attr(data-label);
-  position: absolute;
-  left: 50%;
-  bottom: -14px;
-  transform: translateX(-50%);
-  font-family: 'MiaoliBrush', serif;
-  font-size: 13px;
-  letter-spacing: 1px;
-  color: #f8efd8;
-  text-shadow: 0 1px 4px rgba(8, 16, 18, 0.96), 0 0 8px rgba(8, 16, 18, 0.85);
-  white-space: nowrap;
-  opacity: 0;
-  transition: opacity 0.18s ease;
-  pointer-events: none;
-}
-.mp-prop-btn.label-top::after { bottom: auto; top: -16px; }
-.mp-prop-btn.lower-row::after { bottom: -14px; }
 .mp-prop-btn:hover img,
 .mp-prop-btn.cursor-on img {
   opacity: 0.9;
@@ -568,8 +561,6 @@ body {
   opacity: 1;
   animation: contourGlowBreath 2.6s ease-in-out infinite;
 }
-.mp-prop-btn:hover::after,
-.mp-prop-btn.cursor-on::after { opacity: 1; }
 
 .mp-paper {
   position: absolute;
@@ -635,10 +626,207 @@ body {
   padding-top: 2px;
 }
 
+/* Luopan Brass Compass Spin Ritual Overlay */
+.mp-compass-spin {
+  position: absolute;
+  left: 41px;
+  top: 96px;
+  width: 179px;
+  height: 179px;
+  pointer-events: none;
+  opacity: 0;
+  z-index: 5;
+}
+@keyframes compassRitualSpin {
+  0%   { opacity: 0; transform: rotate(0deg) scale(0.95); }
+  15%  { opacity: 0.92; transform: rotate(70deg) scale(1); }
+  75%  { opacity: 0.82; transform: rotate(410deg) scale(1); }
+  100% { opacity: 0; transform: rotate(480deg) scale(1.02); }
+}
+.mp-compass-spin.spinning {
+  animation: compassRitualSpin 0.95s cubic-bezier(.22, .68, .28, 1) forwards;
+}
+
+/* Monochrome Brush-Ink Interactive Ritual Controls on Xuan Paper (ZERO boxes!) */
+.mp-ritual-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  margin-top: 6px;
+}
+.mp-step-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 2px 10px;
+  border-bottom: 1px dashed rgba(36, 26, 18, 0.22);
+  color: #241a12;
+  transition: opacity 0.16s ease;
+}
+.mp-step-row.focused {
+  border-bottom-color: rgba(36, 26, 18, 0.78);
+}
+.mp-step-k { font-size: 14px; opacity: 0.82; min-width: 58px; letter-spacing: 1px; }
+.mp-step-v { font-size: 17px; letter-spacing: 1.5px; text-align: center; flex: 1; }
+.mp-ink-btn {
+  border: none;
+  background: transparent;
+  color: #241a12;
+  font-family: 'MiaoliBrush', serif;
+  font-size: 16px;
+  padding: 0 8px;
+  cursor: pointer;
+  opacity: 0.74;
+  transition: opacity 0.14s ease, transform 0.14s ease;
+}
+.mp-ink-btn:hover { opacity: 1; transform: scale(1.18); }
+.mp-ritual-foot {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding-top: 2px;
+}
+.mp-seal-action {
+  position: relative;
+  border: none;
+  background: transparent;
+  color: #241a12;
+  font-family: 'MiaoliBrush', serif;
+  font-size: 18px;
+  letter-spacing: 3px;
+  padding: 3px 14px 5px;
+  cursor: pointer;
+  border-bottom: 2px solid rgba(36, 26, 18, 0.82);
+  transition: transform 0.15s ease, opacity 0.15s ease;
+}
+.mp-seal-action:hover, .mp-seal-action.focused { transform: scale(1.06); border-bottom-color: #241a12; }
+.mp-ink-link {
+  border: none;
+  background: transparent;
+  color: #241a12;
+  font-family: 'MiaoliBrush', serif;
+  font-size: 13px;
+  letter-spacing: 1.2px;
+  padding: 2px 4px;
+  cursor: pointer;
+  opacity: 0.74;
+  border-bottom: 1px dotted rgba(36, 26, 18, 0.45);
+}
+.mp-ink-link:hover, .mp-ink-link.focused { opacity: 1; border-bottom-style: solid; }
+
+/* Liuyao 3-Coin Toss & Temple Shengbei Stage */
+.ly-stage {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 6px;
+}
+.ly-coins-col {
+  width: 132px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+.ly-coins-row { display: flex; align-items: center; justify-content: center; gap: 4px; }
+.ly-hint { font-size: 12px; opacity: 0.78; letter-spacing: 0.8px; }
+@keyframes coinTumble {
+  0%   { transform: translateY(0) rotateY(0deg) rotate(0deg); }
+  45%  { transform: translateY(-20px) rotateY(360deg) rotate(16deg); }
+  100% { transform: translateY(0) rotateY(720deg) rotate(0deg); }
+}
+.ly-coin.flipping, .ly-bei.flipping {
+  animation: coinTumble 0.34s cubic-bezier(.3, .7, .4, 1) both;
+}
+.ly-lines-col {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.ly-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12.5px;
+  line-height: 1.25;
+}
+.ly-line.empty { opacity: 0.45; }
+.ly-bar { font-size: 13px; letter-spacing: 1px; font-weight: 700; }
+.bei-stage {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  margin-top: 6px;
+}
+.bei-pair { display: flex; align-items: center; justify-content: center; gap: 22px; }
+.bei-result-title { font-size: 20px; letter-spacing: 3px; margin-top: 2px; }
+.bei-hist { font-size: 12px; opacity: 0.78; letter-spacing: 0.8px; }
+
+/* Qimen Dunjia 3x3 Monochrome Ink Luo Shu Grid */
+.qm-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+  margin-top: 4px;
+}
+.qm-cell {
+  border: none;
+  background: transparent;
+  padding: 4px 2px;
+  text-align: center;
+  cursor: pointer;
+  color: #241a12;
+  font-family: 'MiaoliBrush', serif;
+  border-bottom: 1px solid rgba(36, 26, 18, 0.22);
+  transition: opacity 0.14s ease, transform 0.14s ease;
+}
+.qm-cell.center { cursor: default; opacity: 0.84; }
+.qm-cell:hover, .qm-cell.focused {
+  border-bottom: 2px solid #241a12;
+  transform: translateY(-1px);
+}
+.qm-p-name { font-size: 10.5px; opacity: 0.74; }
+.qm-p-main { font-size: 13.5px; letter-spacing: 0.5px; margin: 1px 0; }
+.qm-p-sub  { font-size: 10.5px; opacity: 0.76; }
+
 #orbSubNav {
   top: 42px;
   left: auto;
-  right: 36px;
+  right: 26px;
+}
+#orbSubNav .sub-pill {
+  padding: 3px 8px;
+  font-size: 11px;
+}
+.orb-vortex-canvas {
+  position: absolute;
+  left: 135px;
+  top: 188px;
+  width: 124px;
+  height: 124px;
+  border-radius: 50%;
+  pointer-events: none;
+  mix-blend-mode: screen;
+  z-index: 5;
+}
+.orb-sphere-hit {
+  position: absolute;
+  left: 135px;
+  top: 188px;
+  width: 124px;
+  height: 124px;
+  border-radius: 50%;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  z-index: 7;
+  transition: box-shadow 0.22s ease;
+}
+.orb-sphere-hit:hover {
+  box-shadow: 0 0 22px rgba(226, 198, 255, 0.55), inset 0 0 18px rgba(255, 240, 200, 0.35);
 }
 .orb-paper {
   position: absolute;
@@ -646,6 +834,59 @@ body {
   padding: 10px 10px 8px; color: #241f1a;
   display: flex; flex-direction: column; justify-content: space-between; font-size: 11.5px;
 }
+.orb-picker-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 4px;
+}
+.orb-sign-title {
+  font-weight: 800;
+  font-size: 14px;
+  color: #4a3569;
+  letter-spacing: 0.5px;
+}
+.orb-sign-sub { font-size: 10.5px; color: #7b6a56; font-weight: 600; }
+.orb-step-btn, .orb-mini-btn {
+  border: none;
+  background: rgba(74, 53, 105, 0.10);
+  color: #4a3569;
+  border-radius: 4px;
+  padding: 1px 6px;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.orb-step-btn:hover, .orb-mini-btn:hover { background: rgba(74, 53, 105, 0.24); }
+.orb-birth-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 3px;
+  font-size: 11px;
+  color: #544638;
+  margin: 4px 0 8px;
+}
+.orb-prompt-card {
+  text-align: center;
+  padding: 12px 6px;
+  border-top: 1px dashed rgba(110, 86, 140, 0.28);
+  border-bottom: 1px dashed rgba(110, 86, 140, 0.28);
+}
+.orb-cast-btn {
+  width: 100%;
+  border: 1px solid #7c5ca8;
+  background: linear-gradient(180deg, #644791, #4a3569);
+  color: #fbf3de;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 1px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.orb-cast-btn:hover { filter: brightness(1.12); }
 .elem-btn {
   position: absolute; width: 48px; height: 48px; border-radius: 50%;
   border: none; background: transparent; cursor: pointer;
@@ -664,35 +905,591 @@ body {
 .elem-btn:hover::before, .elem-btn.focused::before { opacity: 1; }
 .bar-row { display: flex; align-items: center; gap: 6px; margin: 4px 0; }
 .bar-track { flex: 1; height: 7px; border-radius: 4px; background: rgba(36,31,26,0.12); overflow: hidden; }
-.bar-fill { height: 100%; border-radius: 4px; }
+.bar-fill { height: 100%; border-radius: 4px; transition: width 0.35s ease; }
 
+/* ── LUNA 78-Card Tarot Desk: Physical 8-Card Fan, Hearthstone Golden VFX & Diegetic Desk Props ── */
+/* NOTE: NO z-index on .tarot-fan-hit so resting cards (z:2..5) sit UNDER cat paws (z:8) while hovered card (z:15) glides ABOVE paws! */
 .tarot-fan-hit {
-  position: absolute; top: 86px; left: 96px; width: 448px; height: 126px;
-  display: flex; justify-content: center; align-items: center; gap: 4px;
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
 }
-.fan-card-btn {
-  width: 46px; height: 92px; border: 2px solid transparent; border-radius: 6px;
-  background: transparent; cursor: pointer; transition: 0.14s ease;
+.tarot-paws-top {
+  position: absolute;
+  left: 183.3px;
+  top: 0;
+  width: 275.6px;
+  height: 113.3px;
+  pointer-events: none;
+  z-index: 8;
 }
-.fan-card-btn:hover { border-color: #f5d384; background: rgba(245, 211, 132, 0.22); transform: translateY(-6px); }
-.tarot-slots {
-  position: absolute; top: 235px; left: 183px; width: 274px; height: 115px;
-  display: grid; grid-template-columns: repeat(3, 1fr); gap: 15px;
+/* Stationary anchor hitbox — exact 70:135 LUNA card proportion (58x112) */
+.hs-fan-card {
+  position: absolute;
+  width: 58px;
+  height: 112px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  pointer-events: auto;
+  transform-origin: 50% 50%;
+  transform: translate3d(var(--part-x, 0px), 0px, 0) rotate(var(--rot, 0deg));
+  transition: transform 0.26s cubic-bezier(0.22, 1.15, 0.36, 1), opacity 0.22s ease;
+  will-change: transform;
 }
-.slot-card {
-  border-radius: 6px; border: 1.5px solid transparent;
-  display: flex; flex-direction: column; align-items: center; justify-content: center;
-  text-align: center; padding: 6px; cursor: pointer; color: #f7ebd0; font-size: 11px; transition: 0.2s ease;
+/* Visual card that executes Hearthstone spring lift, upright straighten (0deg), 1.24x scale & 3D tilt */
+.hs-card-lift {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 100%;
+  perspective: 540px;
+  transform-origin: 50% 50%;
+  transform: rotate(0deg) translate3d(0px, 0px, 0) scale(1);
+  filter: drop-shadow(0 4px 6px rgba(4, 10, 14, 0.58));
+  transition: transform 0.28s cubic-bezier(0.22, 1.26, 0.36, 1), filter 0.22s ease;
+  will-change: transform;
 }
-.slot-card.revealed {
-  background: linear-gradient(180deg, #f9f0da, #ebd9b4); color: #241f1a;
-  border-color: #c89d4e; box-shadow: 0 4px 12px rgba(0,0,0,0.35);
+.hs-card-inner {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 6px;
+  transform: rotateX(var(--tilt-x, 0deg)) rotateY(var(--tilt-y, 0deg));
+  transition: transform 0.12s ease-out;
 }
-.slot-card.focused, .slot-card.revealed:hover {
-  box-shadow: 0 0 0 2.5px #f5d384, 0 6px 16px rgba(0,0,0,0.4); transform: translateY(-2px);
+.hs-fan-card img {
+  position: relative;
+  z-index: 1;
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 6px;
+  pointer-events: none;
+}
+/* 100% Contour-Locked Hearthstone Soft Volumetric Golden Aura (lives INSIDE 3D tilted card -> 0.00px drift!) */
+@keyframes hsAuraBreath {
+  0%, 100% { opacity: 0.88; transform: scale(1.0); }
+  50%      { opacity: 1.0;  transform: scale(1.045); }
+}
+.hs-card-aura {
+  position: absolute;
+  inset: -4px;
+  border-radius: 9px;
+  z-index: 0;
+  pointer-events: none;
+  opacity: 0;
+  box-shadow:
+    0 0 10px 2px rgba(255, 244, 178, 0.96),
+    0 0 20px 6px rgba(255, 190, 48, 0.86),
+    0 0 34px 10px rgba(255, 134, 18, 0.55);
+  transition: opacity 0.2s ease;
+}
+.hs-card-rim {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  border-radius: 6px;
+  pointer-events: none;
+  opacity: 0;
+  box-shadow:
+    inset 0 0 0 1.5px rgba(255, 246, 200, 0.92),
+    inset 0 0 10px rgba(255, 214, 96, 0.65);
+  transition: opacity 0.18s ease;
+}
+.hs-fan-card.hovered .hs-card-lift {
+  /* Cancel parent fan angle to exact 0deg upright, then float straight up -28px and zoom 1.24x! */
+  transform: rotate(calc(var(--rot, 0deg) * -1)) translate3d(0px, -28px, 0) scale(1.24);
+  filter: drop-shadow(0 18px 22px rgba(3, 9, 13, 0.80));
+}
+.hs-fan-card.hovered .hs-card-aura {
+  opacity: 1;
+  animation: hsAuraBreath 1.45s ease-in-out infinite;
+}
+.hs-fan-card.hovered .hs-card-rim {
+  opacity: 1;
+}
+.hs-fan-card.drawn {
+  opacity: 0;
+  pointer-events: none;
+}
+.hs-fan-card.drawn .hs-card-lift {
+  transform: rotate(calc(var(--rot, 0deg) * -1)) translate3d(0px, -42px, 0) scale(0.84);
+}
+@keyframes tarotShuffleWave {
+  0%   { transform: rotate(0deg) translate3d(0px, 0px, 0) scale(1); }
+  45%  { transform: rotate(0deg) translate3d(0px, -14px, 0) scale(1.06); filter: drop-shadow(0 0 12px rgba(255, 206, 92, 0.88)); }
+  100% { transform: rotate(0deg) translate3d(0px, 0px, 0) scale(1); }
+}
+.hs-fan-card.shuffling .hs-card-lift {
+  animation: tarotShuffleWave 0.36s ease-in-out both;
 }
 
-/* Boxless floating explanation text directly over the dark desk margin (ZERO box/border/pill!) */
+/* 3 Gold Card Slots Displaying 100% Untouched Original LUNA Tarot Card Faces */
+.tarot-slots {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 6;
+}
+.hs-slot-wrap {
+  position: absolute;
+  border-radius: 5px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: auto;
+  cursor: pointer;
+  transition: transform 0.2s cubic-bezier(.22, 1, .36, 1), filter 0.2s ease;
+}
+.hs-slot-wrap.revealed {
+  box-shadow: 0 6px 16px rgba(4, 10, 14, 0.62);
+}
+.hs-slot-wrap.focused {
+  transform: translateY(-3px) scale(1.03);
+  filter: drop-shadow(0 0 10px rgba(255, 204, 82, 0.72));
+}
+@keyframes hsSlamBounce {
+  0%   { transform: scale(0.92); }
+  55%  { transform: scale(1.04); }
+  100% { transform: scale(1); }
+}
+.hs-slot-wrap.slammed {
+  animation: hsSlamBounce 0.24s cubic-bezier(.22, 1, .36, 1) both;
+}
+.hs-slot-label {
+  font-family: 'MiaoliBrush', serif;
+  font-size: 13px;
+  letter-spacing: 2px;
+  color: rgba(242, 214, 144, 0.56);
+  pointer-events: none;
+}
+.luna-card-face {
+  width: 100%;
+  height: 100%;
+  border-radius: 5px;
+  background-repeat: no-repeat;
+  box-shadow: inset 0 0 0 1px rgba(244, 212, 134, 0.45);
+  overflow: hidden;
+  position: relative;
+}
+.luna-card-face.reversed {
+  transform: rotate(180deg);
+}
+@keyframes foilSweep {
+  0%   { transform: translateX(-140%) skewX(-22deg); }
+  30%  { transform: translateX(180%) skewX(-22deg); }
+  100% { transform: translateX(180%) skewX(-22deg); }
+}
+.luna-card-face.major-foil::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent 0%, rgba(255, 240, 178, 0.34) 50%, transparent 100%);
+  pointer-events: none;
+  animation: foilSweep 4.8s ease-in-out infinite;
+}
+
+.tarot-spread-caption {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 382px;
+  text-align: center;
+  font-family: 'MiaoliBrush', serif;
+  font-size: 13px;
+  letter-spacing: 3.5px;
+  color: rgba(242, 218, 156, 0.86);
+  text-shadow: 0 1px 4px rgba(5, 12, 14, 0.92);
+  pointer-events: none;
+  z-index: 6;
+}
+.marauder-ink-active {
+  filter: url(#inkTarotMap);
+}
+
+/* Diegetic Hand-Painted Watercolor Desk Props (Matching scene-mingpan.jpg style!) */
+.tarot-prop-btn {
+  position: absolute;
+  border: none;
+  background: transparent;
+  padding: 0;
+  cursor: pointer;
+  z-index: 10;
+  filter: drop-shadow(0 5px 6px rgba(3, 10, 12, 0.60));
+  transition: transform 0.22s cubic-bezier(.22, 1, .36, 1), filter 0.22s ease, opacity 0.18s ease;
+}
+.tarot-prop-btn img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.tarot-prop-btn:hover {
+  transform: translateY(-2px) scale(1.06);
+  filter:
+    drop-shadow(0 0 4px rgba(255, 240, 184, 0.95))
+    drop-shadow(0 0 11px rgba(255, 198, 72, 0.78))
+    drop-shadow(0 6px 10px rgba(3, 10, 12, 0.65));
+}
+.tarot-hourglass { left: 42px; top: 168px; width: 44px; height: 90px; }
+.tarot-bell      { left: 34px; top: 278px; width: 68px; height: 68px; }
+.tarot-book      { right: 34px; top: 256px; width: 70px; height: 86px; }
+.tarot-book.lifted-away {
+  opacity: 0;
+  pointer-events: none;
+}
+
+@keyframes bookBeckon {
+  0%, 100% {
+    filter: drop-shadow(0 0 6px rgba(255, 212, 92, 0.65)) drop-shadow(0 5px 6px rgba(3, 10, 12, 0.60));
+    transform: translateY(0px) scale(1);
+  }
+  50% {
+    filter: drop-shadow(0 0 8px rgba(255, 244, 194, 0.96)) drop-shadow(0 0 18px rgba(255, 192, 62, 0.88));
+    transform: translateY(-2px) scale(1.06);
+  }
+}
+.tarot-book.ready-read {
+  animation: bookBeckon 1.8s ease-in-out infinite;
+}
+@keyframes bellPressTopDown {
+  0%   { transform: scale(1) rotate(0deg); }
+  22%  { transform: scale(0.90) rotate(-3deg); }
+  52%  { transform: scale(1.07) rotate(3.5deg); }
+  76%  { transform: scale(0.98) rotate(-1.5deg); }
+  100% { transform: scale(1) rotate(0deg); }
+}
+.tarot-bell.ringing {
+  animation: bellPressTopDown 0.42s cubic-bezier(.22, 1, .36, 1);
+}
+
+/* Upright Hourglass Pick-Up, 180deg Upside-Down Pour, and Cushioned Set-Down! */
+@keyframes hourglassUprightFlip {
+  0%   { transform: translateY(0px) scale(1) rotate(0deg); }
+  18%  { transform: translateY(-10px) scale(1.10) rotate(-12deg); filter: drop-shadow(0 0 10px rgba(255, 216, 106, 0.88)) drop-shadow(0 14px 12px rgba(3, 10, 12, 0.55)); }
+  50%  { transform: translateY(-12px) scale(1.13) rotate(180deg); filter: drop-shadow(0 0 16px rgba(255, 224, 124, 0.98)) drop-shadow(0 16px 14px rgba(3, 10, 12, 0.50)); }
+  72%  { transform: translateY(-8px) scale(1.08) rotate(180deg); filter: drop-shadow(0 0 12px rgba(255, 208, 92, 0.85)); }
+  92%  { transform: translateY(1px) scale(0.98, 1.02) rotate(360deg); }
+  100% { transform: translateY(0px) scale(1) rotate(360deg); }
+}
+.tarot-hourglass.flipping {
+  animation: hourglassUprightFlip 0.82s cubic-bezier(.26, .82, .32, 1) both;
+}
+
+/* Flying 3D Card Sprite (Exact 70:135 LUNA Ratio 66x127: Parabolic Flight + 180deg Flip + Slam) */
+.tarot-flight-card {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 66px;
+  height: 127px;
+  display: none;
+  pointer-events: none;
+  transform-style: preserve-3d;
+  perspective: 900px;
+  z-index: 16;
+  will-change: transform;
+}
+.tf-back, .tf-front {
+  position: absolute;
+  inset: 0;
+  border-radius: 5px;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+  box-shadow: 0 14px 26px rgba(4, 10, 14, 0.72), 0 0 18px rgba(255, 206, 86, 0.85);
+}
+.tf-back {
+  background: url('media/tarot/tarot-card-back.png') center / 100% 100% no-repeat;
+}
+.tf-front {
+  background-repeat: no-repeat;
+  transform: rotateY(180deg);
+}
+
+/* 60fps Additive Hearthstone VFX Canvas (renders ABOVE open diary for true pack-opening god rays & embers!) */
+.tarot-fx-canvas {
+  position: absolute;
+  inset: 0;
+  width: 640px;
+  height: 480px;
+  pointer-events: none;
+  mix-blend-mode: screen;
+  z-index: 26;
+}
+
+/* ── Hearthstone Pack-Opening x Harry Potter Tom Riddle's Diary Floating 3D Book ── */
+.tarot-diary-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 22;
+  background: radial-gradient(circle at 50% 48%, rgba(10, 18, 22, 0.52) 0%, rgba(5, 11, 14, 0.80) 100%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity 0.34s ease, visibility 0.34s ease;
+}
+.tarot-diary-overlay.open {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+}
+.diary-shadow {
+  position: absolute;
+  width: 440px;
+  height: 54px;
+  top: 382px;
+  left: 50%;
+  margin-left: -220px;
+  border-radius: 50%;
+  background: radial-gradient(ellipse, rgba(2, 6, 8, 0.76) 0%, rgba(2, 6, 8, 0.34) 48%, rgba(2, 6, 8, 0) 76%);
+  filter: blur(8px);
+  opacity: 0;
+  transform: scale(0.4);
+  transition: opacity 0.45s ease, transform 0.5s cubic-bezier(.22, 1, .36, 1);
+  pointer-events: none;
+}
+.tarot-diary-overlay.open .diary-shadow {
+  opacity: 1;
+  transform: scale(1);
+}
+@keyframes diaryShadowPulse {
+  0%, 100% { transform: scale(1.0); opacity: 0.92; }
+  50%      { transform: scale(0.90); opacity: 0.68; }
+}
+.tarot-diary-overlay.floating .diary-shadow {
+  animation: diaryShadowPulse 3.6s ease-in-out infinite;
+}
+
+.diary-stage {
+  position: relative;
+  width: 472px;
+  height: 316px;
+  cursor: pointer;
+  perspective: 1400px;
+  /* Start collapsed at exact resting spot of right-desk book (center 571,299 vs 320,240 -> +251, +59) */
+  transform: translate3d(251px, 59px, 0) scale(0.24) rotate(4deg);
+  transition: transform 0.52s cubic-bezier(.20, 1.08, .32, 1);
+  will-change: transform;
+}
+.tarot-diary-overlay.open .diary-stage {
+  transform: translate3d(0px, -10px, 0) scale(1) rotate(0deg);
+}
+@keyframes diaryFloatBob {
+  0%, 100% { transform: translate3d(0px, -8px, 0) rotate(-0.45deg); }
+  50%      { transform: translate3d(0px, -16px, 0) rotate(0.45deg); }
+}
+.tarot-diary-overlay.floating .diary-stage {
+  animation: diaryFloatBob 3.6s ease-in-out infinite;
+}
+.tarot-diary-overlay.closing .diary-stage {
+  animation: none;
+  transform: translate3d(251px, 59px, 0) scale(0.24) rotate(4deg);
+  transition: transform 0.44s cubic-bezier(.42, 0, .58, 1);
+}
+
+.diary-book {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  transform-style: preserve-3d;
+  border-radius: 9px;
+  transform: translateX(-25%);
+  transition: transform 0.56s cubic-bezier(.25, .92, .32, 1);
+}
+.tarot-diary-overlay.cover-open .diary-book {
+  transform: translateX(0%);
+}
+.diary-spread {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  border-radius: 9px;
+  padding: 9px 10px 11px 10px;
+  overflow: hidden;
+  /* Leather outer binding border + warm aged Tom Riddle diary parchment interior */
+  border: 6px solid #2c1a3a;
+  outline: 1.5px solid rgba(214, 174, 96, 0.55);
+  outline-offset: -5px;
+  background:
+    radial-gradient(ellipse at 22% 18%, rgba(255, 250, 232, 0.55) 0%, transparent 55%),
+    radial-gradient(ellipse at 78% 82%, rgba(196, 158, 102, 0.28) 0%, transparent 58%),
+    linear-gradient(90deg, #e8d4ac 0%, #f4e7c8 7%, #f6ebd0 45%, #d6be90 49.5%, #b89b6b 50%, #d8c092 50.5%, #f6ebd0 55%, #f3e4c2 93%, #e2cca2 100%);
+  box-shadow:
+    0 22px 46px rgba(2, 6, 10, 0.78),
+    0 0 26px rgba(255, 204, 86, 0.34),
+    inset 0 0 22px rgba(102, 72, 34, 0.34);
+  /* While closed, hide left half cleanly behind the right-side leather cover! */
+  clip-path: inset(0 0 0 50%);
+  transition: clip-path 0.36s cubic-bezier(.32, .82, .36, 1) 0.10s;
+}
+.tarot-diary-overlay.cover-open .diary-spread {
+  clip-path: inset(0 0 0 0%);
+  transition: clip-path 0.40s cubic-bezier(.22, .88, .32, 1) 0.14s;
+}
+.diary-spine {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 18px;
+  margin-left: -9px;
+  background: linear-gradient(90deg, transparent 0%, rgba(74, 48, 22, 0.24) 46%, rgba(44, 26, 12, 0.42) 50%, rgba(74, 48, 22, 0.22) 54%, transparent 100%);
+  pointer-events: none;
+  z-index: 2;
+}
+.diary-page {
+  flex: 1;
+  padding: 15px 16px 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  overflow: hidden;
+  position: relative;
+  z-index: 1;
+}
+.diary-page-left  { padding-right: 18px; }
+.diary-page-right { padding-left: 18px; }
+
+/* 3D Swinging Leather Front Cover (hinged on left spine -> opens smoothly like a real spellbook!) */
+.diary-front-cover {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 50%;
+  transform-origin: left center;
+  transform-style: preserve-3d;
+  transform: rotateY(0deg);
+  transition: transform 0.62s cubic-bezier(.25, .92, .32, 1);
+  z-index: 5;
+  pointer-events: none;
+}
+.tarot-diary-overlay.cover-open .diary-front-cover {
+  transform: rotateY(-174deg);
+}
+.diary-cover-outer, .diary-cover-inner {
+  position: absolute;
+  inset: 0;
+  border-radius: 0 9px 9px 0;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+.diary-cover-outer {
+  background: linear-gradient(155deg, #4b315d 0%, #2c1a3a 100%);
+  box-shadow: 4px 0 18px rgba(0, 0, 0, 0.55);
+  overflow: hidden;
+}
+.diary-cover-outer img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.diary-cover-inner {
+  transform: rotateY(180deg);
+  border-radius: 9px 0 0 9px;
+  background:
+    radial-gradient(circle at 50% 50%, rgba(214, 174, 98, 0.14) 0%, transparent 68%),
+    linear-gradient(145deg, #3b244b 0%, #251532 100%);
+  box-shadow: inset 0 0 0 1.5px rgba(212, 172, 94, 0.35);
+}
+
+/* ── Tom Riddle's Diary Line-by-Line Liquid Sepia Ink Write-On & Absorption ── */
+.diary-heading {
+  font-family: 'MiaoliBrush', serif;
+  font-size: 14.5px;
+  font-weight: 700;
+  letter-spacing: 2px;
+  color: #2f2014;
+  border-bottom: 1px solid rgba(112, 78, 40, 0.30);
+  padding-bottom: 4px;
+  margin-bottom: 2px;
+}
+.diary-ink-line {
+  font-family: 'MiaoliBrush', serif;
+  font-size: 12px;
+  line-height: 1.56;
+  color: #281b11;
+  mix-blend-mode: multiply;
+  opacity: 0;
+  clip-path: inset(0 100% 0 0);
+  filter: blur(2.6px);
+  text-shadow: 0 0 7px rgba(48, 28, 12, 0.58);
+  will-change: clip-path, opacity, filter;
+}
+.diary-ink-line.is-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: #542d14;
+  letter-spacing: 0.8px;
+  margin-top: 2px;
+}
+.diary-ink-line.is-hint {
+  margin-top: auto;
+  text-align: right;
+  font-size: 10.5px;
+  letter-spacing: 1.5px;
+  color: rgba(84, 56, 30, 0.72);
+}
+@keyframes riddleInkWrite {
+  0% {
+    opacity: 0;
+    clip-path: inset(0 100% 0 0);
+    filter: blur(2.6px);
+    text-shadow: 0 0 9px rgba(42, 24, 10, 0.75);
+  }
+  20% {
+    opacity: 0.82;
+    filter: blur(1.4px);
+    text-shadow: 0 0 6px rgba(42, 24, 10, 0.55);
+  }
+  78% {
+    opacity: 0.96;
+    clip-path: inset(0 0% 0 0);
+    filter: blur(0.45px);
+    text-shadow: 0 0 2.5px rgba(42, 24, 10, 0.28);
+  }
+  100% {
+    opacity: 1;
+    clip-path: inset(0 0% 0 0);
+    filter: blur(0px);
+    text-shadow: 0 0 0px rgba(42, 24, 10, 0);
+  }
+}
+.diary-ink-line.ink-writing {
+  animation: riddleInkWrite 0.92s cubic-bezier(.22, .68, .28, 1) forwards;
+}
+@keyframes riddleInkAbsorb {
+  0% {
+    opacity: 1;
+    clip-path: inset(0 0% 0 0);
+    filter: blur(0px);
+    text-shadow: 0 0 0px rgba(42, 24, 10, 0);
+  }
+  45% {
+    opacity: 0.62;
+    filter: blur(1.6px);
+    text-shadow: 0 0 8px rgba(42, 24, 10, 0.65);
+  }
+  100% {
+    opacity: 0;
+    clip-path: inset(0 0% 0 0);
+    filter: blur(3.4px);
+    text-shadow: 0 0 12px rgba(42, 24, 10, 0);
+  }
+}
+.tarot-diary-overlay.absorbing .diary-ink-line {
+  animation: riddleInkAbsorb 0.34s ease-in forwards !important;
+}
+
+/* Transient boxless floating explanation text: hidden by default, fades in on prop trigger, then auto blurs & fades out! */
 .explain-bar {
   position: absolute;
   left: 20px;
@@ -711,6 +1508,23 @@ body {
   align-items: baseline;
   gap: 8px;
   pointer-events: none;
+  opacity: 0;
+  filter: blur(5.5px);
+  transform: translateY(4px);
+  transition:
+    opacity 0.82s cubic-bezier(.35, 0, .65, 1),
+    filter 0.82s cubic-bezier(.35, 0, .65, 1),
+    transform 0.82s ease;
+  will-change: opacity, filter, transform;
+}
+.explain-bar.visible {
+  opacity: 1;
+  filter: blur(0px);
+  transform: translateY(0px);
+  transition:
+    opacity 0.28s cubic-bezier(.22, 1, .36, 1),
+    filter 0.30s cubic-bezier(.22, 1, .36, 1),
+    transform 0.28s cubic-bezier(.22, 1, .36, 1);
 }
 .explain-badge {
   flex-shrink: 0;

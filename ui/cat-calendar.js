@@ -11,8 +11,7 @@ fitViewport();
 
 const MODES = [
   { id: 'compass', name: '命盘',   label: '命盘（四柱·六爻·梅花·奇门）', tdId: 'tdCompass' },
-  { id: 'orb',     name: '水晶球', label: '水晶球（星座运势·四象分析）', tdId: 'tdOrb' },
-  { id: 'tarot',   name: '塔罗牌', label: '塔罗牌（78张韦特三牌阵）',    tdId: 'tdTarot' },
+  { id: 'tarot',   name: '塔罗牌', label: '塔罗牌（78张LUNA三牌阵）',    tdId: 'tdTarot' },
 ];
 
 let modeIdx = 0;
@@ -194,9 +193,10 @@ function updateClockHands() {
   const hEl = document.getElementById('clockHourHand');
   const mEl = document.getElementById('clockMinuteHand');
   const sEl = document.getElementById('clockSecondHand');
-  if (hEl) hEl.style.transform = `rotate(${(hr * 30).toFixed(2)}deg)`;
-  if (mEl) mEl.style.transform = `rotate(${(min * 6).toFixed(2)}deg)`;
-  if (sEl) sEl.style.transform = `rotate(${(sec * 6).toFixed(2)}deg)`;
+  // Native SVG rotate(deg cx cy) stays 100% locked to exact (120, 120) user-space center with 0px subpixel drift
+  if (hEl) hEl.setAttribute('transform', `rotate(${(hr * 30).toFixed(2)} 120 120)`);
+  if (mEl) mEl.setAttribute('transform', `rotate(${(min * 6).toFixed(2)} 120 120)`);
+  if (sEl) sEl.setAttribute('transform', `rotate(${(sec * 6).toFixed(2)} 120 120)`);
 }
 
 function createCatPawTodaySvg(dayNum) {
@@ -554,11 +554,8 @@ function makeTextFoilTileUrl(size, seed) {
 
 (function bakeSvgFilterTextures() {
   const specs = [
-    ['feCloudBlue', 640, 480, 160, 120, 0.045, 4, 11, 1.35],
-    ['feCloudRed',  640, 480, 160, 120, 0.045, 4, 41, 1.35],
-    ['feWearRed',   640, 480, 160, 120, 0.32,  2, 19, 1.25],
-    ['feCloudMp',   640, 480, 160, 120, 0.055, 4, 53, 1.35],
-    ['feWearMp',    640, 480, 160, 120, 0.35,  2, 29, 1.2],
+    ['feCloudMp', 640, 480, 160, 120, 0.055, 4, 53, 1.35],
+    ['feWearMp',  640, 480, 160, 120, 0.35,  2, 29, 1.2],
   ];
   for (const [id, ow, oh, gw, gh, fr, oct, sd, ct] of specs) {
     const el = document.getElementById(id);
@@ -567,8 +564,10 @@ function makeTextFoilTileUrl(size, seed) {
     el.setAttribute('href', url);
     el.setAttributeNS('http://www.w3.org/1999/xlink', 'xlink:href', url);
   }
-  const tileUrl = makeTextFoilTileUrl(324, 17);
-  fsBlue.style.setProperty('--foil-mottle', `url(${tileUrl})`);
+  const silverTileUrl = makeTextFoilTileUrl(324, 17);
+  fsBlue.style.setProperty('--foil-mottle', `url(${silverTileUrl})`);
+  const goldTileUrl = makeTextFoilTileUrl(324, 37);
+  fsRed.style.setProperty('--gold-mottle', `url(${goldTileUrl})`);
 })();
 
 function createGlInkLayer(canvasId, plainSrc, artSrc, seed, opts = {}) {
@@ -794,21 +793,40 @@ const glArtLayers = {
   ArtRed:  createGlInkLayer('glRed',  'media/scroll-red-plain.jpg',  'media/scroll-red-pearblossom.jpg',    31.7),
 };
 
+const uiRevealGroups = {
+  UiBlue: [
+    ['#fsBlue .ribbon-title-svg', 0.00, 0.68],
+    ['#fsBlue .blue-left',        0.08, 0.86],
+    ['#fsBlue .blue-right-dial',  0.14, 0.98],
+  ],
+  UiRed: [
+    ['#fsRed .gold-frame-svg',    0.00, 0.62],
+    ['#fsRed .red-top-bar',       0.06, 0.72],
+    ['#fsRed .red-date-hero',     0.08, 0.88],
+    ['#fsRed .red-almanac-rows',  0.18, 0.94],
+    ['#fsRed .red-water-clock',   0.22, 1.00],
+  ],
+};
+
+function ramp01(u, a, b) {
+  const x = Math.max(0, Math.min(1, (u - a) / (b - a)));
+  return x * x * (3 - 2 * x);
+}
+
 function setMarauderInk(suffix, t) {
   const u = Math.max(0, Math.min(1, t));
   if (glArtLayers[suffix]) {
     glArtLayers[suffix].setT(u);
     return;
   }
-  if (suffix === 'UiBlue') {
-    const blueUi = document.querySelector('#fsBlue .blue-ui');
-    if (blueUi) {
-      if (u >= 0.999) {
-        blueUi.style.filter = 'none';
-        return;
-      }
-      blueUi.style.filter = 'url(#inkUiBlue)';
+  // Pure GPU-composited staggered opacity reveal for Blue & Red UI:
+  // 0.00px displacement on astrolabe clock, complete smooth 0->1 fade-in on Red lunar date, locked 60fps!
+  if (uiRevealGroups[suffix]) {
+    for (const [sel, a, b] of uiRevealGroups[suffix]) {
+      const el = document.querySelector(sel);
+      if (el) el.style.opacity = ramp01(u, a, b).toFixed(4);
     }
+    return;
   }
   if (suffix === 'MpPaper') {
     const mpEl = document.getElementById('mpPaper');
@@ -825,8 +843,7 @@ function setMarauderInk(suffix, t) {
   if (!cm || !dm) return;
   const offset = -2.4 + u * 3.55;
   cm.setAttribute('values', `0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  2.8 0 0 0 ${offset.toFixed(3)}`);
-  const baseDisp = suffix === 'UiBlue' ? 0.0 : 1.1;
-  const disp = baseDisp + Math.pow(1 - u, 1.5) * 6.2;
+  const disp = 1.1 + Math.pow(1 - u, 1.5) * 6.2;
   dm.setAttribute('scale', disp.toFixed(2));
 }
 
@@ -1220,7 +1237,12 @@ async function openScroll(color) {
   const cap = color === 'blue' ? 'Blue' : 'Red';
   setMarauderInk('Art' + cap, 0);
   setMarauderInk('Ui' + cap, 0);
-  if (color === 'red') stopLuckyCatWave(true);
+  if (color === 'red') {
+    stopLuckyCatWave(true);
+    buildAndUpdateWaterClock();
+  } else {
+    updateClockHands();
+  }
   target.classList.remove('open');
 
   await playNativeScrollTransition(color, 'pull');
@@ -1230,13 +1252,15 @@ async function openScroll(color) {
   scrollAnimCanvas.style.opacity = '0';
 
   const pArt = animateMarauderInk('Art' + cap, 0, 1, 960);
-  await wait(300);
-  if (color === 'red') startLuckyCatWave();
-  const pUi = animateMarauderInk('Ui' + cap, 0, 1, 860);
+  await wait(240);
+  const pUi = animateMarauderInk('Ui' + cap, 0, 1, 900);
+  if (color === 'red') {
+    // Wait until lunar date hero is well underway before starting lucky-cat video decode to keep 60fps locked
+    wait(360).then(() => { if (target.classList.contains('open')) startLuckyCatWave(); });
+  }
   await Promise.all([pArt, pUi]);
 
   if (color === 'red') {
-    buildAndUpdateWaterClock();
     const petals = document.getElementById('redPetalsLayer');
     if (petals) petals.classList.add('active');
   }
@@ -1276,7 +1300,7 @@ async function closeScroll() {
   resumeHomeRig();
 }
 
-// ── L1 / R1: 1152x864 Zero-Jump Zero-Occlusion Prop Toss & Fetch ──
+// ── L1 / R1: 1152x864 HD Hand-Drawn Cat Prop Toss & Fetch (4x Real-ESRGAN Super-Resolved!) ──
 async function switchProp(delta) {
   if (busy || sceneState !== 'home') return;
   busy = true;
@@ -1307,8 +1331,7 @@ async function enterTopdown() {
   if (busy) return;
   if (sceneState === 'blueScroll' || sceneState === 'redScroll') return;
   if (sceneState === 'topdown') {
-    if (MODES[modeIdx].id === 'tarot') drawNextTarot();
-    else if (MODES[modeIdx].id === 'compass') selectMingpanProp(MP_ORDER[mpCursorIdx], true);
+    if (window.Divination) window.Divination.handleTopdownAction(MODES[modeIdx].id, 'a');
     return;
   }
   busy = true;
@@ -1319,6 +1342,7 @@ async function enterTopdown() {
   await playEnd(scrollAnimV);
   if (mode.id === 'compass') setMarauderInk('MpPaper', 0);
   document.getElementById(mode.tdId).classList.add('active');
+  if (window.Divination) window.Divination.onEnterMode(mode.id);
   await wait(30);
   scrollAnimV.style.opacity = '0';
   if (mode.id === 'compass') await animateMarauderInk('MpPaper', 0, 1, 820);
@@ -1332,6 +1356,7 @@ async function leaveToHome() {
   if (sceneState !== 'topdown') return;
   busy = true;
   const mode = MODES[modeIdx];
+  if (window.Divination) window.Divination.onLeaveMode(mode.id);
   if (mode.id === 'compass') await animateMarauderInk('MpPaper', 1, 0, 320);
   await loadReady(scrollAnimV, `media/camera-${mode.id}-leave.mp4`);
   scrollAnimV.style.opacity = '1';
@@ -1343,244 +1368,26 @@ async function leaveToHome() {
   resumeHomeRig();
 }
 
-// ── Mode 1: Mingpan Desk-Prop Selection + Traditional Chinese Monochrome Brush Marauder's Map Scroll ──
-const MP_ORDER = ['bazi', 'liuyao', 'meihua', 'qimen'];
-let mpActiveKey = 'bazi';
-let mpCursorIdx = 0;
-let mpInkBusy = false;
-
-const MP_DATA = {
-  bazi: {
-    title: '四柱八字 · 丙午冬月申時', sub: '日主丁火',
-    items: [
-      { k: '年柱 劫財', v: '丙午', s: '火旺', tip: '丙午年柱：火氣充沛、性格熱忱直爽，早年行動力強，適合靠創意與人緣打開局面。' },
-      { k: '月柱 正財', v: '庚子', s: '金水', tip: '庚子月柱：金生水潤，做事注重實際與分寸，懂得把想法沉澱為長期積累。' },
-      { k: '日柱 日主', v: '丁巳', s: '燈火', tip: '丁巳日柱：外柔內明、洞察力細膩，遇到複雜問題習慣先冷靜思考再精準出手。' },
-      { k: '時柱 正財', v: '戊申', s: '土金', tip: '戊申時柱：務實穩健，收尾執行力好，越到後期越容易把事情落成可複用的成果。' },
-    ],
-    summary: '五行結構：火三成二 · 金二成四 · 土二成 · 水一成六 · 木八分。宜親近草木閱讀，晨間散步以平衡心氣。'
-  },
-  liuyao: {
-    title: '六爻起卦 · 雷火豐之澤雷隨', sub: '坎宮 · 世五應二',
-    items: [
-      { k: '本卦', v: '雷火豐', s: '明動盛大', tip: '雷火豐：雷電交作、光明盛大，代表當前事務正處勢頭最足、資訊最明朗的階段，宜果斷推進核心目標。' },
-      { k: '動爻', v: '三爻動', s: '兄弟化官', tip: '三爻發動：過程中會有協作磨合或臨時插曲，但只要定好邊界與分工，反而能把阻力轉為助力。' },
-      { k: '變卦', v: '澤雷隨', s: '順勢而行', tip: '澤雷隨：順應節拍、靈活調整，不必執著於最初的單一路徑，順著回饋微調會更省力。' },
-      { k: '用神', v: '父母申', s: '文書吉', tip: '父母爻旺相：利方案定稿、設計交付、學習考證與契約溝通。' },
-    ],
-    summary: '斷語要旨：大勢明亮可行，重在順勢精簡步驟，切忌於細枝末節反覆內耗。'
-  },
-  meihua: {
-    title: '梅花易數 · 澤火革', sub: '體兌金 · 用離火',
-    items: [
-      { k: '主卦', v: '澤火革', s: '革故鼎新', tip: '澤火革：水火相激而求變，正是推翻舊方案、把體驗升級到新形態的好時機。' },
-      { k: '互卦', v: '天風姤', s: '不期而遇', tip: '天風姤：推進途中容易遇到意外靈感或關鍵好幫手，保持開放接納。' },
-      { k: '變卦', v: '澤山咸', s: '感應共鳴', tip: '澤山咸：結果講究「有感而應」，作品做出來最容易直擊人心、引發共鳴。' },
-      { k: '體用', v: '火剋金', s: '先難後成', tip: '用火剋體金：前期打磨需要花點工夫，熬過淬煉後成色極佳。' },
-    ],
-    summary: '斷語要旨：宜大膽革故升級，前期細細淬煉到位，成器之後自能引發直覺共鳴。'
-  },
-  qimen: {
-    title: '奇門遁甲 · 陰遁七局', sub: '值符天輔 · 值使杜門',
-    items: [
-      { k: '離九宮', v: '天輔景', s: '文昌顯象', tip: '離九宮值符天輔配景門：極利視覺設計、品牌展示、畫稿呈現與創意提案，作品容易一眼出彩。' },
-      { k: '坤二宮', v: '杜門辛', s: '專注閉關', tip: '值使落坤二杜門：適合安靜專注打磨核心技術細節，先做扎實再對外發布。' },
-      { k: '乾六宮', v: '開門丙', s: '順遂開啟', tip: '乾六宮見開門：對外合作、發布上線或開啟新階段都很順暢。' },
-      { k: '馬星', v: '寅馬動', s: '推進加速', tip: '驛馬在寅：事情不會停滯太久，很快就會迎來下一波推進節奏。' },
-    ],
-    summary: '斷語要旨：離九文昌顯象，坤二靜心打磨，正合先精修原型而後驚豔亮相之局。'
-  }
-};
-
-function renderMingpanContent(key) {
-  const d = MP_DATA[key];
-  const box = document.getElementById('mpPaper');
-  box.innerHTML = `
-    <div>
-      <div class="mp-title">
-        <span class="mp-title-main">${d.title}</span>
-        <span class="mp-title-sub">${d.sub}</span>
-      </div>
-      <div class="mp-grid">
-        ${d.items.map((it, idx) => `
-          <div class="hover-node${idx === 0 ? ' focused' : ''}" data-tip="${it.tip}" data-name="${it.v}">
-            <div class="k">${it.k}</div><div class="v">${it.v}</div><div class="s">${it.s}</div>
-          </div>
-        `).join('')}
-      </div>
-    </div>
-    <div class="mp-summary">${d.summary}</div>
-  `;
-  const setTip = el => {
-    box.querySelectorAll('.hover-node').forEach(n => n.classList.remove('focused'));
-    el.classList.add('focused');
-    document.getElementById('mpBadge').textContent = el.dataset.name;
-    document.getElementById('mpExplain').textContent = el.dataset.tip;
-  };
-  box.querySelectorAll('.hover-node').forEach(el => {
-    el.addEventListener('mouseenter', () => setTip(el));
-    el.addEventListener('click', () => setTip(el));
-  });
-  setTip(box.querySelector('.hover-node'));
+// ── Interactive Divination Modes (Mingpan x4, Crystal Ball, Tarot -> ui/divination.js) ──
+if (window.Divination) {
+  window.Divination.init({ animateMarauderInk });
 }
-
-function updateMpPropCursor(idx) {
-  mpCursorIdx = idx;
-  const key = MP_ORDER[idx];
-  document.querySelectorAll('#tdCompass .mp-prop-btn').forEach(btn => {
-    btn.classList.toggle('cursor-on', btn.dataset.mp === key);
-    btn.classList.toggle('selected', btn.dataset.mp === mpActiveKey);
-  });
-}
-
-async function selectMingpanProp(key, animate = true) {
-  if (mpInkBusy) return;
-  const idx = MP_ORDER.indexOf(key);
-  if (idx >= 0) mpCursorIdx = idx;
-  if (key === mpActiveKey && animate) {
-    updateMpPropCursor(mpCursorIdx);
-    return;
-  }
-  mpActiveKey = key;
-  updateMpPropCursor(mpCursorIdx);
-  if (!animate) {
-    renderMingpanContent(key);
-    return;
-  }
-  mpInkBusy = true;
-  await animateMarauderInk('MpPaper', 1, 0, 280);
-  renderMingpanContent(key);
-  await animateMarauderInk('MpPaper', 0, 1, 760);
-  mpInkBusy = false;
-}
-
-document.querySelectorAll('#tdCompass .mp-prop-btn').forEach((btn, idx) => {
-  btn.addEventListener('mouseenter', () => updateMpPropCursor(idx));
-  btn.addEventListener('click', () => selectMingpanProp(btn.dataset.mp, true));
-});
-renderMingpanContent('bazi');
-updateMpPropCursor(0);
-
-// ── Mode 2: Crystal Ball Horoscope & Four Elements ──
-const ELEM_TIPS = {
-  fire:  ['火象 · 35%', '行动与灵感引擎：热情、直觉快、敢于率先试错。保持有创造性的目标就能持续发光。'],
-  earth: ['土象 · 28%', '落地与秩序根基：务实、重质感、追求把想法做成拿在手里踏实的作品。'],
-  air:   ['风象 · 22%', '思考与联结天线：善于跨界联想、抽丝剥茧看清结构，也擅长用简洁有趣的体验打动他人。'],
-  water: ['水象 · 15%', '共情与审美感知：对氛围、情绪与细节温度极其敏感；适度留白与独处能快速回血。'],
-};
-function renderOrb(tab) {
-  const box = document.getElementById('orbPaper');
-  if (tab === 'daily') {
-    box.innerHTML = `
-      <div>
-        <div style="font-weight:800;font-size:14px;color:#4a3569;margin-bottom:4px">✨ 今日星象 · 射手座</div>
-        <div style="font-size:11px;color:#6f6457;margin-bottom:8px">2026-12-09 · 朔月新启</div>
-        <div class="bar-row"><span style="width:34px">整体</span><div class="bar-track"><div class="bar-fill" style="width:88%;background:#7c5ca8"></div></div><b>88</b></div>
-        <div class="bar-row"><span style="width:34px">灵感</span><div class="bar-track"><div class="bar-fill" style="width:94%;background:#c97834"></div></div><b>94</b></div>
-        <div class="bar-row"><span style="width:34px">情感</span><div class="bar-track"><div class="bar-fill" style="width:80%;background:#b8526c"></div></div><b>80</b></div>
-        <div class="bar-row"><span style="width:34px">稳健</span><div class="bar-track"><div class="bar-fill" style="width:76%;background:#3c756c"></div></div><b>76</b></div>
-      </div>
-      <div style="font-size:11px;color:#4a3f33;border-top:1px dashed #c8b694;padding-top:6px;"><b>今日关键词：</b>视野打开<br>适合拍板大框架、清理多余枝节，傍晚灵感尤佳。</div>
-    `;
-    document.getElementById('orbBadge').textContent = '当日星座运势';
-    document.getElementById('orbExplain').textContent = '今日太阳与新月同落火象，创意执行力极高；悬停左侧四角火/土/风/水徽记可看详细解读。';
-  } else {
-    box.innerHTML = `
-      <div>
-        <div style="font-weight:800;font-size:13.5px;color:#4a3569;margin-bottom:4px">🌌 本命四象人生分析</div>
-        <div style="font-size:11px;color:#6f6457;margin-bottom:8px">示例生日：1994-12-09 · 太阳射手</div>
-        <div class="bar-row"><span style="width:34px">🔥火</span><div class="bar-track"><div class="bar-fill" style="width:35%;background:#cf5b36"></div></div><b>35%</b></div>
-        <div class="bar-row"><span style="width:34px">⛰土</span><div class="bar-track"><div class="bar-fill" style="width:28%;background:#8b7245"></div></div><b>28%</b></div>
-        <div class="bar-row"><span style="width:34px">🍃风</span><div class="bar-track"><div class="bar-fill" style="width:22%;background:#4e8098"></div></div><b>22%</b></div>
-        <div class="bar-row"><span style="width:34px">💧水</span><div class="bar-track"><div class="bar-fill" style="width:15%;background:#5b5ea6"></div></div><b>15%</b></div>
-      </div>
-      <div style="font-size:11px;color:#4a3f33;border-top:1px dashed #c8b694;padding-top:6px;"><b>人生底色：</b>火土双核驱动——既有探索者的先锋热情，又能沉下心把构想落地成器。</div>
-    `;
-    document.getElementById('orbBadge').textContent = '本命四象';
-    document.getElementById('orbExplain').textContent = '火象(35%)主导行动力，土象(28%)守住品质底线；悬停左侧四角元素徽记查看详细人生剖析。';
-  }
-}
-document.querySelectorAll('#orbSubNav .sub-pill').forEach(b => {
-  b.onclick = () => {
-    document.querySelectorAll('#orbSubNav .sub-pill').forEach(x => x.classList.toggle('active', x === b));
-    renderOrb(b.dataset.orb);
-  };
-});
-document.querySelectorAll('.elem-btn').forEach(btn => {
-  const show = () => {
-    document.querySelectorAll('.elem-btn').forEach(x => x.classList.remove('focused'));
-    btn.classList.add('focused');
-    const [badge, text] = ELEM_TIPS[btn.dataset.elem];
-    document.getElementById('orbBadge').textContent = badge;
-    document.getElementById('orbExplain').textContent = text;
-  };
-  btn.addEventListener('mouseenter', show);
-  btn.addEventListener('click', show);
-});
-renderOrb('daily');
-
-// ── Mode 3: Tarot ──
-const TAROT_DRAWS = [
-  { slot: '现况', name: 'XVII 星星', orient: '正位', tip: '星星正位：你正走在清晰、治愈且充满希望的轨道上，之前的坚持已经开始凝聚成稳定风格。' },
-  { slot: '阻力', name: '圣杯王牌',  orient: '逆位', tip: '圣杯王牌逆位：小心因追求完美而迟迟不愿展示，或把过多元素一次塞进同一屏。' },
-  { slot: '下一步', name: '宝剑六',  orient: '正位', tip: '宝剑六正位：平稳过渡到下一阶段——保留已验证好用的核心体验，轻装航向完整实现。' },
-];
-let tarotCount = 0;
-function renderTarot() {
-  const fan = document.getElementById('tarotFan');
-  const slots = document.getElementById('tarotSlots');
-  fan.innerHTML = '';
-  for (let i = 0; i < 8; i++) {
-    const b = document.createElement('button');
-    b.className = 'fan-card-btn';
-    b.title = '点击或按 A 抽出一张牌';
-    b.onclick = () => drawNextTarot();
-    fan.appendChild(b);
-  }
-  slots.innerHTML = '';
-  TAROT_DRAWS.forEach((c, idx) => {
-    const div = document.createElement('div');
-    const rev = idx < tarotCount;
-    div.className = 'slot-card' + (rev ? ' revealed' : '');
-    div.innerHTML = rev
-      ? `<div style="font-size:10px;color:#8c5620">${c.slot}</div><div style="font-weight:800;font-size:13px;margin:4px 0">${c.name}</div><div style="font-size:10.5px;color:#28595b">${c.orient}</div>`
-      : `<div style="opacity:0.75">${c.slot}</div>`;
-    if (rev) {
-      const show = () => {
-        slots.querySelectorAll('.slot-card').forEach(x => x.classList.remove('focused'));
-        div.classList.add('focused');
-        document.getElementById('tarotBadge').textContent = `${c.slot} · ${c.name}（${c.orient}）`;
-        document.getElementById('tarotExplain').textContent = c.tip;
-      };
-      div.addEventListener('mouseenter', show);
-      div.addEventListener('click', show);
-    }
-    slots.appendChild(div);
-  });
-}
-function drawNextTarot() {
-  if (tarotCount >= 3) return;
-  tarotCount++;
-  renderTarot();
-  const c = TAROT_DRAWS[tarotCount - 1];
-  document.getElementById('tarotBadge').textContent = `${c.slot} · ${c.name}（${c.orient}）`;
-  document.getElementById('tarotExplain').textContent = c.tip;
-}
-document.getElementById('tarotResetBtn').onclick = () => {
-  tarotCount = 0;
-  renderTarot();
-  document.getElementById('tarotBadge').textContent = '塔罗指引';
-  document.getElementById('tarotExplain').textContent = '已重新洗牌！在上方牌扇点选（或按 A）依次抽出 3 张牌。';
-};
-renderTarot();
 
 // ── Unified Action Dispatcher (called by both Native Rust Gamepad `gilrs` and Keyboard!) ──
 function press(action) {
-  if (sceneState === 'topdown' && MODES[modeIdx].id === 'compass') {
-    const row = Math.floor(mpCursorIdx / 2), col = mpCursorIdx % 2;
-    if (action === 'left' || action === 'right') { updateMpPropCursor(row * 2 + (1 - col)); return; }
-    if (action === 'up' || action === 'down') { updateMpPropCursor((1 - row) * 2 + col); return; }
-    if (action === 'a') { selectMingpanProp(MP_ORDER[mpCursorIdx], true); return; }
+  if (sceneState === 'topdown') {
+    if (action === 'b') {
+      if (MODES[modeIdx].id === 'tarot' && window.TarotHearthstone && window.TarotHearthstone.isModalOpen()) {
+        window.TarotHearthstone.closeModal();
+        return;
+      }
+      leaveToHome();
+      return;
+    }
+    if (window.Divination && window.Divination.handleTopdownAction(MODES[modeIdx].id, action)) {
+      return;
+    }
+    return;
   }
   if (action === 'l2') openScroll('blue');
   else if (action === 'r2') openScroll('red');

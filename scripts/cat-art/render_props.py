@@ -13,6 +13,7 @@ and switching props produces ZERO cat scale jump!
 Usage: python render_props.py OUT_DIR  (e.g. ui/media)
 """
 from pathlib import Path
+import os
 import subprocess
 import sys
 import cv2 as cv
@@ -20,6 +21,7 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parent
 ASSETS = ROOT.parent.parent / 'design/miaoli/assets'
+HD_SHEETS_DIR = Path(os.environ['PROP_HD_SHEETS_DIR']) if os.environ.get('PROP_HD_SHEETS_DIR') else None
 W, H, FPS = 1152, 864, 48
 Y_GRID, X_GRID = np.mgrid[:H, :W].astype(np.float32)
 
@@ -115,12 +117,14 @@ def extract_sheet_aligned(path, backdrop, cream_color):
     scroll_mask = cv.GaussianBlur(scroll_mask, (0, 0), 6.0)[:, :, None]
 
     panels = []
+    pad_x = max(10, int(round(cw * 0.032)))
+    pad_y = max(10, int(round(ch * 0.036)))
     for r in range(3):
         for c in range(4):
-            y0 = int(round(r * ch)) + 10
-            y1 = int(round((r + 1) * ch)) - 10
-            x0 = int(round(c * cw)) + 10
-            x1 = int(round((c + 1) * cw)) - 10
+            y0 = int(round(r * ch)) + pad_y
+            y1 = int(round((r + 1) * ch)) - pad_y
+            x0 = int(round(c * cw)) + pad_x
+            x1 = int(round((c + 1) * cw)) - pad_x
             cell = img[y0:y1, x0:x1]
             ch_c, cw_c = cell.shape[:2]
 
@@ -138,9 +142,11 @@ def extract_sheet_aligned(path, backdrop, cream_color):
             ty_off = DESK_TOP_Y - ty * scale
             mat = np.array([[scale, 0.0, tx], [0.0, scale, ty_off]], dtype=np.float32)
 
-            # 1. Measure this cell's own paper-white color from its top corners
+            # 1. Measure this cell's own paper-white color from its top corners (resolution-scaled!)
+            bh_s = max(12, int(round(ch_c * 0.045)))
+            bw_s = max(20, int(round(cw_c * 0.07)))
             cell_bg_rgb = np.median(
-                np.concatenate([cell[:12, :20].reshape(-1, 3), cell[:12, -20:].reshape(-1, 3)], axis=0),
+                np.concatenate([cell[:bh_s, :bw_s].reshape(-1, 3), cell[:bh_s, -bw_s:].reshape(-1, 3)], axis=0),
                 axis=0
             ).astype(np.float32)
 
@@ -148,26 +154,30 @@ def extract_sheet_aligned(path, backdrop, cream_color):
             dist_bg = np.linalg.norm(cell.astype(np.float32) - cell_bg_rgb[None, None, :], axis=2)
             hsv_s = cv.cvtColor(cell, cv.COLOR_BGR2HSV)[:, :, 1]
             cand_bg = ((dist_bg < 30.0) & (hsv_s < 32)).astype(np.uint8)
-            cand_bg[int(ty) + 6:, :] = 0
+            ty_pad = max(6, int(round(ch_c * 0.022)))
+            cand_bg[int(ty) + ty_pad:, :] = 0
             padded = np.zeros((ch_c + 2, cw_c + 2), dtype=np.uint8)
             padded[1:-1, 1:-1] = cand_bg
             padded[0, :] = 1
-            padded[:int(ty) + 4, 0] = 1
-            padded[:int(ty) + 4, -1] = 1
+            padded[:int(ty) + max(4, ty_pad - 2), 0] = 1
+            padded[:int(ty) + max(4, ty_pad - 2), -1] = 1
             n_lbl, labels = cv.connectedComponents(padded, connectivity=4)
             ext_bg = (labels[1:-1, 1:-1] == labels[0, 0]).astype(np.float32)
 
             fg_cell = 1.0 - ext_bg
-            k3 = cv.getStructuringElement(cv.MORPH_ELLIPSE, (3, 3))
-            fg_cell = cv.morphologyEx(fg_cell, cv.MORPH_CLOSE, k3)
-            fg_cell = cv.GaussianBlur(fg_cell, (0, 0), 1.1)
-            fg_cell[:5, :] = 0.0
-            fg_cell[:, :5] = 0.0
-            fg_cell[:, -5:] = 0.0
+            ks = max(3, int(round(cw_c / 100.0)) | 1)
+            k_morph = cv.getStructuringElement(cv.MORPH_ELLIPSE, (ks, ks))
+            fg_cell = cv.morphologyEx(fg_cell, cv.MORPH_CLOSE, k_morph)
+            fg_cell = cv.GaussianBlur(fg_cell, (0, 0), max(1.1, cw_c / 280.0))
+            edge_trim = max(5, int(round(cw_c * 0.018)))
+            fg_cell[:edge_trim, :] = 0.0
+            fg_cell[:, :edge_trim] = 0.0
+            fg_cell[:, -edge_trim:] = 0.0
 
+            interp_flag = cv.INTER_AREA if scale < 1.0 else cv.INTER_LANCZOS4
             warped = cv.warpAffine(
                 cell, mat, (W, H),
-                flags=cv.INTER_LANCZOS4,
+                flags=interp_flag,
                 borderMode=cv.BORDER_REPLICATE,
             )
             fg_mask = cv.warpAffine(
@@ -178,14 +188,13 @@ def extract_sheet_aligned(path, backdrop, cream_color):
             )
             fg_mask = np.clip(fg_mask, 0.0, 1.0)[:, :, None]
 
-            # Gentle unsharp mask to match 1152x864 ink line crispness
-            blur = cv.GaussianBlur(warped, (0, 0), 1.2)
-            sharp = cv.addWeighted(warped, 1.28, blur, -0.28, 0)
+            # Match native 1152x864 ink line crispness cleanly (lighter when input is already 4x HD!)
+            blur = cv.GaussianBlur(warped, (0, 0), 1.0)
+            usm = 1.12 if scale < 1.1 else 1.28
+            sharp = cv.addWeighted(warped, usm, blur, -(usm - 1.0), 0)
 
-            # Warmth-harmonize slight white-balance difference on the cat's fur fringe against backdrop
-            # Multiply-blend at the semi-transparent fur fringe so wispy hairs sit naturally on warm paper!
+            # Composite cleanly onto native 1152x864 warm parchment + crisp top dual scrolls
             comp = backdrop.astype(np.float32) * (1.0 - fg_mask) + sharp.astype(np.float32) * fg_mask
-            # Keep crisp top dual scrolls rock-solid overhead (zero occlusion)
             comp = comp * (1.0 - scroll_mask) + backdrop.astype(np.float32) * scroll_mask
             panels.append(np.clip(np.rint(comp), 0, 255).astype(np.uint8))
     return panels
@@ -223,12 +232,19 @@ def load_all_dense_props():
     flank_mask[int(DESK_TOP_Y) - 10:H - 6, 195:390] = 255
     flank_mask[int(DESK_TOP_Y) - 10:H - 6, 760:950] = 255
 
+    def sheet_path(name, kind):
+        if HD_SHEETS_DIR:
+            cand = HD_SHEETS_DIR / f'prop-{name}-{kind}-sheet.png'
+            if cand.exists():
+                return cand
+        return ROOT / f'poses/prop-{name}-{kind}-sheet.jpg'
+
     # Lock all panels directly to the exact teal desk flanks of our 1152x864 HD home master!
     toss = {}
     fetch = {}
     for name in PROPS:
-        t_raw = extract_sheet_aligned(ROOT / f'poses/prop-{name}-toss-sheet.jpg', backdrop, cream_color)
-        f_raw = extract_sheet_aligned(ROOT / f'poses/prop-{name}-fetch-sheet.jpg', backdrop, cream_color)
+        t_raw = extract_sheet_aligned(sheet_path(name, 'toss'), backdrop, cream_color)
+        f_raw = extract_sheet_aligned(sheet_path(name, 'fetch'), backdrop, cream_color)
         toss[name] = align_panels_to(t_raw, masters[name], flank_mask)
         fetch[name] = align_panels_to(f_raw, masters[name], flank_mask)
         # Guarantee exact 1152x864 HD home master as frame 0 of toss (0px scale/position jump!)
@@ -337,7 +353,7 @@ def write_mp4(frames, out_path):
         'ffmpeg', '-loglevel', 'error', '-y',
         '-f', 'rawvideo', '-pix_fmt', 'bgr24', '-s', f'{W}x{H}', '-r', str(FPS),
         '-i', 'pipe:0', '-an',
-        '-c:v', 'libx264', '-preset', 'fast', '-crf', '16',
+        '-c:v', 'libx264', '-preset', 'slow', '-crf', '14',
         '-pix_fmt', 'yuv420p', '-movflags', '+faststart',
         str(out_path),
     ]
