@@ -35,12 +35,20 @@ fn resource(path: &str) -> Option<(&'static str, &'static [u8])> {
             "text/javascript; charset=utf-8",
             include_bytes!("../ui/cat-calendar.js"),
         ),
+        "/mingpan-rituals.js" => (
+            "text/javascript; charset=utf-8",
+            include_bytes!("../ui/mingpan-rituals.js"),
+        ),
         "/vendor/lunar.js" => (
             "text/javascript; charset=utf-8",
             include_bytes!("../ui/vendor/lunar.js"),
         ),
 
-        // Bundled offline fonts (100% Traditional + Simplified Chinese calligraphy + vintage Gothic)
+        // Bundled offline fonts (Qiji woodblock calligraphy for all Chinese + Grenze Gotisch for Blue Calendar)
+        "/fonts/qiji-combo.woff2" => (
+            "font/woff2",
+            include_bytes!("../ui/fonts/qiji-combo.woff2"),
+        ),
         "/fonts/lxgw-wenkai-tc-bold.woff2" => (
             "font/woff2",
             include_bytes!("../ui/fonts/lxgw-wenkai-tc-bold.woff2"),
@@ -54,28 +62,9 @@ fn resource(path: &str) -> Option<(&'static str, &'static [u8])> {
             "image/jpeg",
             include_bytes!("../design/miaoli/assets/home-dual-scrolls.jpg"),
         ),
-        "/media/home-orb.jpg" => (
-            "image/jpeg",
-            include_bytes!("../design/miaoli/assets/home-orb.jpg"),
-        ),
         "/media/home-tarot.jpg" => (
             "image/jpeg",
             include_bytes!("../design/miaoli/assets/home-tarot.jpg"),
-        ),
-        "/media/prop-compass-toss.mp4" => (
-            "video/mp4",
-            include_bytes!("../ui/media/prop-compass-toss.mp4"),
-        ),
-        "/media/prop-compass-fetch.mp4" => (
-            "video/mp4",
-            include_bytes!("../ui/media/prop-compass-fetch.mp4"),
-        ),
-        "/media/prop-orb-toss.mp4" => {
-            ("video/mp4", include_bytes!("../ui/media/prop-orb-toss.mp4"))
-        }
-        "/media/prop-orb-fetch.mp4" => (
-            "video/mp4",
-            include_bytes!("../ui/media/prop-orb-fetch.mp4"),
         ),
         "/media/prop-tarot-toss.mp4" => (
             "video/mp4",
@@ -226,23 +215,7 @@ fn resource(path: &str) -> Option<(&'static str, &'static [u8])> {
             include_bytes!("../design/miaoli/assets/scroll-red-pearblossom.jpg"),
         ),
 
-        // 1152x864 @ 48fps hand-drawn camera crane arcs & top-down scenes
-        "/media/camera-compass-enter.mp4" => (
-            "video/mp4",
-            include_bytes!("../design/miaoli/assets/camera-compass-enter.mp4"),
-        ),
-        "/media/camera-compass-leave.mp4" => (
-            "video/mp4",
-            include_bytes!("../design/miaoli/assets/camera-compass-leave.mp4"),
-        ),
-        "/media/camera-orb-enter.mp4" => (
-            "video/mp4",
-            include_bytes!("../design/miaoli/assets/camera-orb-enter.mp4"),
-        ),
-        "/media/camera-orb-leave.mp4" => (
-            "video/mp4",
-            include_bytes!("../design/miaoli/assets/camera-orb-leave.mp4"),
-        ),
+        // 1152x864 Tarot crane arcs + redesigned Chinese Divination (Paper+Brush & Bronze Shell) assets
         "/media/camera-tarot-enter.mp4" => (
             "video/mp4",
             include_bytes!("../design/miaoli/assets/camera-tarot-enter.mp4"),
@@ -251,35 +224,45 @@ fn resource(path: &str) -> Option<(&'static str, &'static [u8])> {
             "video/mp4",
             include_bytes!("../design/miaoli/assets/camera-tarot-leave.mp4"),
         ),
-        "/media/scene-mingpan.jpg" => (
-            "image/jpeg",
-            include_bytes!("../design/miaoli/assets/scene-mingpan.jpg"),
-        ),
-        "/media/scene-orb.jpg" => (
-            "image/jpeg",
-            include_bytes!("../design/miaoli/assets/scene-orb.jpg"),
-        ),
         "/media/scene-tarot.jpg" => (
             "image/jpeg",
             include_bytes!("../design/miaoli/assets/scene-tarot.jpg"),
         ),
-
-        // Mingpan desk prop silhouette cutouts for true contour glow
-        "/media/mp-prop-bazi.png" => (
-            "image/png",
-            include_bytes!("../design/miaoli/assets/mp-prop-bazi.png"),
+        "/media/mingpan/scene-divination-hub.jpg" => (
+            "image/jpeg",
+            include_bytes!("../ui/media/mingpan/scene-divination-hub.jpg"),
         ),
-        "/media/mp-prop-liuyao.png" => (
-            "image/png",
-            include_bytes!("../design/miaoli/assets/mp-prop-liuyao.png"),
+        "/media/mingpan/xuan-paper-bazi.jpg" => (
+            "image/jpeg",
+            include_bytes!("../ui/media/mingpan/xuan-paper-bazi.jpg"),
         ),
-        "/media/mp-prop-meihua.png" => (
-            "image/png",
-            include_bytes!("../design/miaoli/assets/mp-prop-meihua.png"),
+        "/media/mingpan/liuyao-desk.jpg" => (
+            "image/jpeg",
+            include_bytes!("../ui/media/mingpan/liuyao-desk.jpg"),
         ),
-        "/media/mp-prop-qimen.png" => (
+        "/media/mingpan/prop-shell.png" => (
             "image/png",
-            include_bytes!("../design/miaoli/assets/mp-prop-qimen.png"),
+            include_bytes!("../ui/media/mingpan/prop-shell.png"),
+        ),
+        "/media/mingpan/prop-coin.png" => (
+            "image/png",
+            include_bytes!("../ui/media/mingpan/prop-coin.png"),
+        ),
+        "/media/mingpan/prop-bei-red.png" => (
+            "image/png",
+            include_bytes!("../ui/media/mingpan/prop-bei-red.png"),
+        ),
+        "/media/mingpan/prop-bei-wood.png" => (
+            "image/png",
+            include_bytes!("../ui/media/mingpan/prop-bei-wood.png"),
+        ),
+        "/media/mingpan/hub-prop-bazi.png" => (
+            "image/png",
+            include_bytes!("../ui/media/mingpan/hub-prop-bazi.png"),
+        ),
+        "/media/mingpan/hub-prop-shell.png" => (
+            "image/png",
+            include_bytes!("../ui/media/mingpan/hub-prop-shell.png"),
         ),
         _ => return None,
     })
@@ -358,13 +341,21 @@ fn all_embedded_resources_resolve() {
         "/tarot-hearthstone.js",
         "/divination.js",
         "/cat-calendar.js",
-        "/fonts/lxgw-wenkai-tc-bold.woff2",
+        "/mingpan-rituals.js",
+        "/fonts/qiji-combo.woff2",
         "/fonts/grenze-gotisch.ttf",
         "/media/home-dual-scrolls.jpg",
         "/media/scroll-blue-pull.mp4",
         "/media/scroll-red-pull.mp4",
-        "/media/camera-compass-enter.mp4",
-        "/media/mp-prop-bazi.png",
+        "/media/mingpan/scene-divination-hub.jpg",
+        "/media/mingpan/xuan-paper-bazi.jpg",
+        "/media/mingpan/liuyao-desk.jpg",
+        "/media/mingpan/prop-shell.png",
+        "/media/mingpan/prop-coin.png",
+        "/media/mingpan/prop-bei-red.png",
+        "/media/mingpan/prop-bei-wood.png",
+        "/media/mingpan/hub-prop-bazi.png",
+        "/media/mingpan/hub-prop-shell.png",
         "/media/rig/bg-paper.jpg",
         "/media/rig/tassel-blue.png",
         "/media/rig/tassel-red.png",
@@ -460,8 +451,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             } => focused = active,
             Event::MainEventsCleared if Instant::now() >= next_poll => {
                 let now = Instant::now();
-                if let Some(action) = input.as_mut().and_then(|i| i.poll(now, focused)) {
-                    let _ = webview.evaluate_script(action);
+                if let Some(script) = input.as_mut().and_then(|i| i.poll(now, focused)) {
+                    let _ = webview.evaluate_script(&script);
                 }
                 next_poll = now + Duration::from_millis(if focused { 16 } else { 250 });
             }

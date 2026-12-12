@@ -9,6 +9,7 @@
 <script defer src="cat-rig-25d.js"></script>
 <script defer src="tarot-hearthstone.js"></script>
 <script defer src="divination.js"></script>
+<script defer src="mingpan-rituals.js"></script>
 <script defer src="cat-calendar.js"></script>
 </head>
 <body>
@@ -203,31 +204,43 @@
     </div>
   </div>
 
-  <!-- Top-Down Mode 1: Mingpan (4 Interactive Chinese Divination Rituals on Xuan Paper) -->
+  <!-- Top-Down Mode 1: Chinese Divination Hub (Left Paper+Brush Bazi | Right Bronze Shell Liuyao & Shengbei) -->
   <div class="topdown-layer" id="tdCompass">
-    <img class="topdown-bg" src="media/scene-mingpan.jpg" alt="命盘俯视桌面">
-    <div class="desk-ui">
-      <svg class="mp-compass-spin" id="mpCompassSpin" viewBox="0 0 180 180" fill="none" aria-hidden="true">
-        <circle cx="90" cy="90" r="76" stroke="#f0d28a" stroke-width="1.4" stroke-dasharray="6 8" stroke-opacity="0.72"/>
-        <circle cx="90" cy="90" r="52" stroke="#f0d28a" stroke-width="1" stroke-dasharray="3 6" stroke-opacity="0.55"/>
-        <path d="M90,18 L94,90 L90,162 L86,90 Z" fill="#f2d68e" fill-opacity="0.65"/>
-        <circle cx="90" cy="90" r="5" fill="#f7e2a8"/>
-      </svg>
-      <button class="mp-prop-btn selected cursor-on" data-mp="bazi" aria-label="玉印 · 四柱八字"
-        style="left:34px;top:254px;width:68px;height:80px"><img src="media/mp-prop-bazi.png" alt=""></button>
-      <button class="mp-prop-btn" data-mp="liuyao" aria-label="三錢 · 六爻"
-        style="left:106px;top:268px;width:64px;height:80px"><img src="media/mp-prop-liuyao.png" alt=""></button>
-      <button class="mp-prop-btn" data-mp="meihua" aria-label="梅枝 · 梅花易數"
-        style="left:32px;top:326px;width:80px;height:108px"><img src="media/mp-prop-meihua.png" alt=""></button>
-      <button class="mp-prop-btn" data-mp="qimen" aria-label="九宮 · 奇門遁甲"
-        style="left:98px;top:366px;width:68px;height:70px"><img src="media/mp-prop-qimen.png" alt=""></button>
+    <img class="topdown-bg" id="mpStageBg" src="media/mingpan/scene-divination-hub.jpg" alt="紙筆與龜殼俯視案台">
+    <canvas class="mp-stage-canvas" id="mpStageCanvas" width="640" height="480"></canvas>
 
-      <div class="mp-paper" id="mpPaper"></div>
-      <div class="explain-bar">
-        <span class="explain-badge" id="mpBadge">四柱排盤</span>
-        <span id="mpExplain">撥定出生年月日時辰點「落印排盤」，或點左側四道具切換六爻擲錢、梅花易數與奇門遁甲。</span>
+    <!-- Phase 1: Hub 2-Prop True-Silhouette Warm Halo Focus Layer (ZERO outline ring, smooth 0.52s crossfade!) -->
+    <div class="mp-hub-overlay" id="mpHubOverlay">
+      <button class="mp-hub-hit left-bazi focused" id="mpHubBaziBtn" aria-label="選取紙筆：攤紙算四柱八字">
+        <span class="mp-hub-halo-fade"><img class="mp-hub-prop-halo" src="media/mingpan/hub-prop-bazi.png" alt=""></span>
+        <span class="mp-hub-tag">紙筆 · 攤紙八字</span>
+      </button>
+
+      <button class="mp-hub-hit right-shell" id="mpHubShellBtn" aria-label="選取龜殼：搖龜殼算六爻與聖杯">
+        <span class="mp-hub-halo-fade"><img class="mp-hub-prop-halo" src="media/mingpan/hub-prop-shell.png" alt=""></span>
+        <span class="mp-hub-tag">龜殼 · 六爻聖杯</span>
+      </button>
+    </div>
+
+    <!-- Phase 2: Bazi Unrolled Aged Yellowed Xuan Paper (Birth Wheel -> 3-Fold Accordion Pure-Black-Ink Chart) -->
+    <div class="mp-bazi-layer" id="mpBaziLayer">
+      <canvas class="mp-bazi-wheel-canvas" id="mpBaziWheelCanvas" width="640" height="480"></canvas>
+      <div class="mp-bazi-chart" id="mpBaziChart">
+        <div class="xuan-bazi-sheet" id="mpBaziSheet"></div>
       </div>
     </div>
+
+    <!-- Phase 3: Desktop Liuyao / Shengbei Pure-Black-Ink Result (ZERO Book, ZERO Box!) -->
+    <div class="mp-desk-result" id="mpLiuyaoResult" style="display:none"></div>
+
+    <!-- Sub-mode Ink Switch on Liuyao Desktop -->
+    <div class="mp-sub-switch" id="mpLiuyaoSub">
+      <button class="mp-sub-btn active" data-sub="turtle">龜殼搖錢</button>
+      <button class="mp-sub-btn" data-sub="shengbei">拋擲聖杯</button>
+    </div>
+
+    <!-- Transient Bottom Explain Bar (Hidden by Default -> Fade-in on Trigger -> Auto Blur & Fade-out after 3.4s) -->
+    <div class="mp-explain" id="mpExplainBar"></div>
   </div>
 
   <!-- Top-Down Mode 2: LUNA 78-Card Tarot Desk (Hearthstone Golden VFX + Upright Hourglass / Marauder's Map Bell / Tom Riddle's Diary) -->

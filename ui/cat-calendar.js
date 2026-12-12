@@ -10,8 +10,8 @@ window.addEventListener('resize', fitViewport);
 fitViewport();
 
 const MODES = [
-  { id: 'compass', name: '命盘',   label: '命盘（四柱·六爻·梅花·奇门）', tdId: 'tdCompass' },
-  { id: 'tarot',   name: '塔罗牌', label: '塔罗牌（78张LUNA三牌阵）',    tdId: 'tdTarot' },
+  { id: 'compass', name: '紙筆與龜殼', label: '中式命盤（紙筆八字 · 龜殼六爻）', tdId: 'tdCompass' },
+  { id: 'tarot',   name: '塔羅牌',     label: '塔罗牌（78张LUNA三牌阵）',       tdId: 'tdTarot' },
 ];
 
 let modeIdx = 0;
@@ -1300,7 +1300,57 @@ async function closeScroll() {
   resumeHomeRig();
 }
 
-// ── L1 / R1: 1152x864 HD Hand-Drawn Cat Prop Toss & Fetch (4x Real-ESRGAN Super-Resolved!) ──
+// ── Native 1152x864 @ 60fps Crane Push-In / Pull-Out for Paper+Brush & Bronze Shell Hub ──
+const divinationHubImg = new Image();
+divinationHubImg.src = 'media/mingpan/scene-divination-hub.jpg';
+
+function playDivinationCrane(direction) {
+  const isEnter = direction === 'enter';
+  const durationMs = isEnter ? 540 : 460;
+  const ctx = scrollAnimCanvas.getContext('2d');
+  const W = 1152, H = 864;
+  scrollAnimCanvas.style.opacity = '1';
+
+  return new Promise(res => {
+    const t0 = performance.now();
+    function step(now) {
+      const raw = Math.min(1, (now - t0) / durationMs);
+      const u = isEnter ? raw : (1 - raw);
+      const ease = u < 0.5 ? 2 * u * u : 1 - Math.pow(-2 * u + 2, 2) / 2;
+
+      ctx.clearRect(0, 0, W, H);
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'high';
+
+      // Zoom smoothly toward the table props between the cat's paws (center x=576, y=735)
+      const zoom = 1 + ease * 1.15;
+      const cw = W / zoom, ch = H / zoom;
+      const cx = (W - cw) * 0.5;
+      const cy = Math.min(H - ch, (735 - ch * 0.5) * ease);
+      const bgSrc = (catRig && catRig.isReady()) ? homeRigCanvas : homePoster;
+      ctx.globalAlpha = 1;
+      ctx.drawImage(bgSrc, cx, cy, cw, ch, 0, 0, W, H);
+
+      // Crossfade smoothly into the clean 2-prop top-down hub desk
+      if (divinationHubImg.complete && divinationHubImg.naturalWidth > 0) {
+        const hubAlpha = Math.max(0, Math.min(1, (ease - 0.22) / 0.72));
+        if (hubAlpha > 0.005) {
+          const hubScale = 1.08 - 0.08 * ease;
+          const hw = W / hubScale, hh = H / hubScale;
+          ctx.globalAlpha = hubAlpha;
+          ctx.drawImage(divinationHubImg, (W - hw) * 0.5, (H - hh) * 0.5, hw, hh, 0, 0, W, H);
+          ctx.globalAlpha = 1;
+        }
+      }
+
+      if (raw < 1) requestAnimationFrame(step);
+      else res();
+    }
+    requestAnimationFrame(step);
+  });
+}
+
+// ── L1 / R1: 1152x864 HD Prop Switch (Paper+Brush+Shell <-> 4x Real-ESRGAN LUNA Tarot) ──
 async function switchProp(delta) {
   if (busy || sceneState !== 'home') return;
   busy = true;
@@ -1308,44 +1358,62 @@ async function switchProp(delta) {
   const from = MODES[modeIdx];
   const nextIdx = (modeIdx + delta + MODES.length) % MODES.length;
   const to = MODES[nextIdx];
-  await Promise.all([
-    loadReady(homeV1, `media/prop-${from.id}-toss.mp4`),
-    loadReady(homeV2, `media/prop-${to.id}-fetch.mp4`),
-  ]);
-  homeV1.style.opacity = '1'; homeV2.style.opacity = '0';
-  await playEnd(homeV1);
-  modeIdx = nextIdx;
-  homePoster.src = to.id === 'compass'
-    ? 'media/home-dual-scrolls.jpg'
-    : `media/home-${to.id}.jpg`;
-  if (catRig) catRig.setProp(to.id);
-  homeV2.style.opacity = '1'; homeV1.style.opacity = '0';
-  await playEnd(homeV2);
-  homeV2.style.opacity = '0';
+
+  if (from.id === 'tarot') {
+    await loadReady(homeV1, 'media/prop-tarot-toss.mp4');
+    homeV1.style.opacity = '1'; homeV2.style.opacity = '0';
+    await playEnd(homeV1);
+    modeIdx = nextIdx;
+    homePoster.src = 'media/home-dual-scrolls.jpg';
+    if (catRig) catRig.setProp(to.id);
+    homeV1.style.opacity = '0';
+  } else if (to.id === 'tarot') {
+    await loadReady(homeV2, 'media/prop-tarot-fetch.mp4');
+    modeIdx = nextIdx;
+    homePoster.src = 'media/home-tarot.jpg';
+    if (catRig) catRig.setProp(to.id);
+    homeV2.style.opacity = '1'; homeV1.style.opacity = '0';
+    await playEnd(homeV2);
+    homeV2.style.opacity = '0';
+  } else {
+    modeIdx = nextIdx;
+    homePoster.src = 'media/home-dual-scrolls.jpg';
+    if (catRig) catRig.setProp(to.id);
+  }
   busy = false;
   resumeHomeRig();
 }
 
-// ── A / B: Hand-Drawn Nano Banana 48fps Camera Crane-Up / Crane-Down Arcs ──
+// ── A / B: Enter / Leave Top-Down Scenes ──
 async function enterTopdown() {
   if (busy) return;
   if (sceneState === 'blueScroll' || sceneState === 'redScroll') return;
   if (sceneState === 'topdown') {
-    if (window.Divination) window.Divination.handleTopdownAction(MODES[modeIdx].id, 'a');
+    if (MODES[modeIdx].id === 'compass') {
+      if (window.MingpanRituals) window.MingpanRituals.handleAction('a');
+    } else if (window.Divination) {
+      window.Divination.handleTopdownAction(MODES[modeIdx].id, 'a');
+    }
     return;
   }
   busy = true;
   await pauseRigForTransition();
   const mode = MODES[modeIdx];
-  await loadReady(scrollAnimV, `media/camera-${mode.id}-enter.mp4`);
-  scrollAnimV.style.opacity = '1';
-  await playEnd(scrollAnimV);
-  if (mode.id === 'compass') setMarauderInk('MpPaper', 0);
-  document.getElementById(mode.tdId).classList.add('active');
-  if (window.Divination) window.Divination.onEnterMode(mode.id);
-  await wait(30);
-  scrollAnimV.style.opacity = '0';
-  if (mode.id === 'compass') await animateMarauderInk('MpPaper', 0, 1, 820);
+  if (mode.id === 'compass') {
+    await playDivinationCrane('enter');
+    document.getElementById(mode.tdId).classList.add('active');
+    if (window.MingpanRituals) window.MingpanRituals.enter();
+    await wait(30);
+    scrollAnimCanvas.style.opacity = '0';
+  } else {
+    await loadReady(scrollAnimV, `media/camera-${mode.id}-enter.mp4`);
+    scrollAnimV.style.opacity = '1';
+    await playEnd(scrollAnimV);
+    document.getElementById(mode.tdId).classList.add('active');
+    if (window.Divination) window.Divination.onEnterMode(mode.id);
+    await wait(30);
+    scrollAnimV.style.opacity = '0';
+  }
   sceneState = 'topdown';
   busy = false;
 }
@@ -1356,19 +1424,26 @@ async function leaveToHome() {
   if (sceneState !== 'topdown') return;
   busy = true;
   const mode = MODES[modeIdx];
-  if (window.Divination) window.Divination.onLeaveMode(mode.id);
-  if (mode.id === 'compass') await animateMarauderInk('MpPaper', 1, 0, 320);
-  await loadReady(scrollAnimV, `media/camera-${mode.id}-leave.mp4`);
-  scrollAnimV.style.opacity = '1';
-  document.getElementById(mode.tdId).classList.remove('active');
-  await playEnd(scrollAnimV);
-  scrollAnimV.style.opacity = '0';
+  if (mode.id === 'compass') {
+    if (window.MingpanRituals) window.MingpanRituals.leave();
+    document.getElementById(mode.tdId).classList.remove('active');
+    await playDivinationCrane('leave');
+    scrollAnimCanvas.style.opacity = '0';
+  } else {
+    if (window.Divination) window.Divination.onLeaveMode(mode.id);
+    await loadReady(scrollAnimV, `media/camera-${mode.id}-leave.mp4`);
+    scrollAnimV.style.opacity = '1';
+    document.getElementById(mode.tdId).classList.remove('active');
+    await playEnd(scrollAnimV);
+    scrollAnimV.style.opacity = '0';
+  }
   sceneState = 'home';
   busy = false;
   resumeHomeRig();
 }
 
-// ── Interactive Divination Modes (Mingpan x4, Crystal Ball, Tarot -> ui/divination.js) ──
+// ── Interactive Divination Modes (LUNA 78-Card Tarot -> ui/divination.js + ui/tarot-hearthstone.js;
+//    Chinese Divination Paper+Brush Bazi & Bronze Shell Liuyao/Shengbei -> ui/mingpan-rituals.js) ──
 if (window.Divination) {
   window.Divination.init({ animateMarauderInk });
 }
@@ -1376,6 +1451,9 @@ if (window.Divination) {
 // ── Unified Action Dispatcher (called by both Native Rust Gamepad `gilrs` and Keyboard!) ──
 function press(action) {
   if (sceneState === 'topdown') {
+    if (MODES[modeIdx].id === 'compass' && window.MingpanRituals) {
+      if (window.MingpanRituals.handleAction(action)) return;
+    }
     if (action === 'b') {
       if (MODES[modeIdx].id === 'tarot' && window.TarotHearthstone && window.TarotHearthstone.isModalOpen()) {
         window.TarotHearthstone.closeModal();
@@ -1384,7 +1462,7 @@ function press(action) {
       leaveToHome();
       return;
     }
-    if (window.Divination && window.Divination.handleTopdownAction(MODES[modeIdx].id, action)) {
+    if (MODES[modeIdx].id !== 'compass' && window.Divination && window.Divination.handleTopdownAction(MODES[modeIdx].id, action)) {
       return;
     }
     return;
@@ -1400,8 +1478,30 @@ function press(action) {
 }
 window.press = press;
 
+window.onGamepadAxis = ev => {
+  if (sceneState === 'topdown' && MODES[modeIdx].id === 'compass' && window.MingpanRituals) {
+    window.MingpanRituals.handleAxis(ev);
+  }
+};
+window.onGamepadButton = ev => {
+  if (sceneState === 'topdown' && MODES[modeIdx].id === 'compass' && window.MingpanRituals) {
+    window.MingpanRituals.handleButtonEdge(ev);
+  }
+};
+
 document.getElementById('hitBlue').onclick = () => press('l2');
 document.getElementById('hitRed').onclick = () => press('r2');
+
+// Clicking on the lower home desk enters the active divination desk directly
+if (homeStage) {
+  homeStage.addEventListener('click', e => {
+    if (sceneState !== 'home' || busy) return;
+    if (e.target.closest('.scroll-hit')) return;
+    const r = homeStage.getBoundingClientRect();
+    const ry = (e.clientY - r.top) / r.height;
+    if (ry > 0.56) enterTopdown();
+  });
+}
 
 document.addEventListener('keydown', e => {
   if (e.metaKey || e.ctrlKey || e.altKey) {
@@ -1418,10 +1518,27 @@ document.addEventListener('keydown', e => {
   else if (e.key === 'ArrowUp' || k === 'w')   { e.preventDefault(); press('up'); }
   else if (k === 'z') { e.preventDefault(); press('l2'); }
   else if (k === 'c') { e.preventDefault(); press('r2'); }
-  else if (k === 'q') { e.preventDefault(); press('l1'); }
-  else if (k === 'e') { e.preventDefault(); press('r1'); }
-  else if (e.key === 'Enter' || k === 'a' || e.key === ' ') { e.preventDefault(); press('a'); }
-  else if (e.key === 'Escape' || k === 'b' || e.key === 'Backspace') { e.preventDefault(); press('b'); }
+  else if (k === 'q' || k === '[') { e.preventDefault(); press('l1'); }
+  else if (k === 'e' || k === ']') { e.preventDefault(); press('r1'); }
+  else if (k === 'x') { e.preventDefault(); press('x'); }
+  else if (k === 'y') { e.preventDefault(); press('y'); }
+  else if (e.key === 'Enter' || k === 'a' || e.key === ' ') {
+    e.preventDefault();
+    if (!e.repeat) {
+      window.onGamepadButton({ name: 'A', pressed: true });
+      press('a');
+    }
+  } else if (e.key === 'Escape' || k === 'b' || e.key === 'Backspace') {
+    e.preventDefault();
+    press('b');
+  }
+});
+
+document.addEventListener('keyup', e => {
+  const k = e.key.toLowerCase();
+  if (e.key === 'Enter' || k === 'a' || e.key === ' ') {
+    window.onGamepadButton({ name: 'A', pressed: false });
+  }
 });
 
 // Start the real-time 60fps 2.5D multi-joint Home rig immediately on launch
