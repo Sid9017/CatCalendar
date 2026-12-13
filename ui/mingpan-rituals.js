@@ -726,29 +726,30 @@
     function drawBaziWheelOnPaper() {
       bwCtx.clearRect(0, 0, 640, 480);
       if (stageMode !== 'bazi' || baziPhase !== 'wheel') return;
-      const cx = 320, cy = 248;
+      const cx = 320, cy = 228;
       const data = computeBaziData(bazi);
 
+      // Frame sits strictly above the transient bottom explain safe zone (y <= 440)
       bwCtx.strokeStyle = 'rgba(20, 17, 14, 0.78)';
       bwCtx.lineWidth = 1.8;
-      bwCtx.strokeRect(18, 18, 604, 444);
+      bwCtx.strokeRect(18, 12, 604, 428);
       bwCtx.lineWidth = 0.8;
-      bwCtx.strokeRect(24, 24, 592, 432);
+      bwCtx.strokeRect(24, 18, 592, 416);
 
       bwCtx.fillStyle = '#120f0c';
       bwCtx.font = '700 22px "MiaoliBrush", "MiaoliFallback", "Songti TC", serif';
       bwCtx.textAlign = 'center';
       bwCtx.textBaseline = 'alphabetic';
-      bwCtx.fillText('四 柱 八 字 · 生 辰 撥 輪', cx, 54);
+      bwCtx.fillText('四 柱 八 字 · 生 辰 撥 輪', cx, 44);
       bwCtx.font = '600 15px "MiaoliBrush", "MiaoliFallback", "Songti TC", serif';
       bwCtx.fillStyle = '#2b241d';
-      bwCtx.fillText(`${data.lunarLine} · ${bazi.gender}`, cx, 78);
+      bwCtx.fillText(`${data.lunarLine} · ${bazi.gender}`, cx, 66);
 
       const rings = [
-        { r: 132, active: bazi.col === 0 },
-        { r: 102, active: bazi.col === 1 },
-        { r: 72,  active: bazi.col === 2 },
-        { r: 44,  active: bazi.col === 3 },
+        { r: 122, active: bazi.col === 0 },
+        { r: 94,  active: bazi.col === 1 },
+        { r: 67,  active: bazi.col === 2 },
+        { r: 41,  active: bazi.col === 3 },
       ];
       rings.forEach(rg => {
         bwCtx.beginPath();
@@ -772,19 +773,19 @@
       for (let i = 0; i < 12; i++) {
         const a = -Math.PI / 2 + i * (Math.PI / 6);
         bwCtx.beginPath();
-        bwCtx.moveTo(cx + Math.cos(a) * 132, cy + Math.sin(a) * 132);
-        bwCtx.lineTo(cx + Math.cos(a) * 141, cy + Math.sin(a) * 141);
+        bwCtx.moveTo(cx + Math.cos(a) * 122, cy + Math.sin(a) * 122);
+        bwCtx.lineTo(cx + Math.cos(a) * 130, cy + Math.sin(a) * 130);
         bwCtx.strokeStyle = 'rgba(20,17,14,0.62)';
         bwCtx.lineWidth = 1.2;
         bwCtx.stroke();
-        bwCtx.fillText(BRANCHES[i], cx + Math.cos(a) * 155, cy + Math.sin(a) * 155);
+        bwCtx.fillText(BRANCHES[i], cx + Math.cos(a) * 143, cy + Math.sin(a) * 143);
       }
 
       const cols = [
-        { label: '生年干支', val: data.natalYearGZ + '年', x: 92,  y: 188 },
-        { label: '農曆月份', val: MONTHS_TC[bazi.month - 1], x: 92,  y: 286 },
-        { label: '農曆日期', val: DAYS_TC[bazi.day - 1], x: 548, y: 188 },
-        { label: '出生時辰', val: HOURS_TC[bazi.hour], x: 548, y: 286 },
+        { label: '生年干支', val: data.natalYearGZ + '年', x: 94,  y: 174 },
+        { label: '農曆月份', val: MONTHS_TC[bazi.month - 1], x: 94,  y: 270 },
+        { label: '農曆日期', val: DAYS_TC[bazi.day - 1], x: 546, y: 174 },
+        { label: '出生時辰', val: HOURS_TC[bazi.hour], x: 546, y: 270 },
       ];
       cols.forEach((c, idx) => {
         const act = bazi.col === idx;
@@ -802,22 +803,22 @@
       });
 
       bwCtx.beginPath();
-      bwCtx.arc(cx, cy, 40, 0, Math.PI * 2);
+      bwCtx.arc(cx, cy, 38, 0, Math.PI * 2);
       bwCtx.fillStyle = 'rgba(20, 17, 14, 0.09)';
       bwCtx.fill();
       bwCtx.strokeStyle = '#110e0b';
       bwCtx.lineWidth = 1.8;
       bwCtx.stroke();
       bwCtx.fillStyle = '#110e0b';
-      bwCtx.font = '800 16px "MiaoliBrush", "MiaoliFallback", "Songti TC", serif';
+      bwCtx.font = '800 15.5px "MiaoliBrush", "MiaoliFallback", "Songti TC", serif';
       bwCtx.fillText('按Ａ落印', cx, cy - 9);
-      bwCtx.font = '700 14px "MiaoliBrush", "MiaoliFallback", "Songti TC", serif';
-      bwCtx.fillText('起三折盤', cx, cy + 12);
+      bwCtx.font = '700 13.5px "MiaoliBrush", "MiaoliFallback", "Songti TC", serif';
+      bwCtx.fillText('起三折盤', cx, cy + 11);
 
       bwCtx.fillStyle = '#15120f';
       bwCtx.font = '700 15.5px "MiaoliBrush", "MiaoliFallback", "Songti TC", serif';
       const pLine = data.pillars.slice().reverse().map(p => `${p.key}${STEMS[p.s]}${BRANCHES[p.b]}`).join(' · ');
-      bwCtx.fillText(`${pLine}（${bazi.gender} · Ｘ切換）`, cx, 436);
+      bwCtx.fillText(`${pLine}（${bazi.gender} · Ｘ切換）`, cx, 412);
     }
 
     function adjustBazi(delta) {
@@ -1315,11 +1316,11 @@
       const rect = baziWheelCanvas.getBoundingClientRect();
       const x = (e.clientX - rect.left) * (640 / rect.width);
       const y = (e.clientY - rect.top) * (480 / rect.height);
-      if (Math.hypot(x - 320, y - 248) < 44) { triggerBaziChartOnPaper(); return; }
-      if (x < 160 && y < 236) { bazi.col = 0; adjustBazi(1); return; }
-      if (x < 160 && y >= 236) { bazi.col = 1; adjustBazi(1); return; }
-      if (x > 480 && y < 236) { bazi.col = 2; adjustBazi(1); return; }
-      if (x > 480 && y >= 236) { bazi.col = 3; adjustBazi(1); return; }
+      if (Math.hypot(x - 320, y - 228) < 42) { triggerBaziChartOnPaper(); return; }
+      if (x < 160 && y < 222) { bazi.col = 0; adjustBazi(1); return; }
+      if (x < 160 && y >= 222) { bazi.col = 1; adjustBazi(1); return; }
+      if (x > 480 && y < 222) { bazi.col = 2; adjustBazi(1); return; }
+      if (x > 480 && y >= 222) { bazi.col = 3; adjustBazi(1); return; }
       adjustBazi(1);
     });
 
