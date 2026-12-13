@@ -96,6 +96,70 @@ pub struct TarotFlight {
     pub slot_idx: usize,
     pub card_idx: usize,
     pub reversed: bool,
+    pub slashed: bool,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum TarotParticleKind {
+    Ember,
+    Star,
+    Streak,
+    Wisp,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct TarotParticle {
+    pub x: f32,
+    pub y: f32,
+    pub vx: f32,
+    pub vy: f32,
+    pub drag: f32,
+    pub size: f32,
+    pub life: f32,
+    pub max_life: f32,
+    pub kind: TarotParticleKind,
+    pub col_idx: u8, // 0=ivory-gold, 1=bright-gold, 2=amber-orange, 3=mystic-violet
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct TarotRing {
+    pub x: f32,
+    pub y: f32,
+    pub r: f32,
+    pub max_r: f32,
+    pub width: f32,
+    pub life: f32,
+    pub max_life: f32,
+    pub major: bool,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct TarotFlash {
+    pub x: f32,
+    pub y: f32,
+    pub r: f32,
+    pub life: f32,
+    pub max_life: f32,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct TarotSlash {
+    pub x: f32,
+    pub y: f32,
+    pub h: f32,
+    pub life: f32,
+    pub max_life: f32,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct TarotGodRay {
+    pub x: f32,
+    pub y: f32,
+    pub rot: f32,
+    pub rays: u8,
+    pub life: f32,
+    pub max_life: f32,
+    pub major: bool,
 }
 
 pub struct SolarDrum {
@@ -130,7 +194,11 @@ pub struct App {
     pub time: f32,
     pub screen: Screen,
     pub home_prop: HomeProp,
-    pub prop_switch_t: f32, // 0..1 smooth prop slide/fade
+    pub prop_switch_active: bool,
+    pub prop_switch_from: HomeProp,
+    pub prop_switch_to: HomeProp,
+    pub prop_switch_t: f32, // 0..1 4-phase cat prop-switch choreography
+    pub prop_switch_batted: bool,
     pub scroll_open_t: f32, // 0..1 blue/red scroll unroll
     pub scroll_ink_t: f32,  // 0..1 constellation/pearblossom + UI reveal
     pub crane_t: f32,       // 0..1 transition zoom
@@ -210,6 +278,26 @@ pub struct App {
     pub tarot_diary_t: f32,
     pub tarot_hourglass_spin: f32,
     pub tarot_bell_shake: f32,
+    pub tarot_particles: Vec<TarotParticle>,
+    pub tarot_rings: Vec<TarotRing>,
+    pub tarot_flashes: Vec<TarotFlash>,
+    pub tarot_slashes: Vec<TarotSlash>,
+    pub tarot_god_rays: Vec<TarotGodRay>,
+    pub tarot_beam_t: f32,
+    pub tarot_shake_amp: f32,
+    pub tarot_slot_slam: [f32; 3],
+
+    // Element-style pure-fade bottom-right R36S actionable button HUD
+    pub hud_hint_alpha: f32,
+    pub hud_hint_linger: f32,
+    pub hud_a_down: bool,
+    pub hud_b_down: bool,
+    pub hud_x_down: bool,
+    pub hud_y_down: bool,
+    pub hud_l1_down: bool,
+    pub hud_r1_down: bool,
+    pub hud_dpad_dir: Option<u8>, // 0=Up, 1=Down, 2=Left, 3=Right
+    pub hud_stick_active: bool,
 
     // Transient bottom explain bar (auto-fades after 3.4s)
     pub explain_msg: String,
@@ -231,7 +319,11 @@ impl App {
             time: 0.0,
             screen: Screen::Home,
             home_prop: HomeProp::Divination,
+            prop_switch_active: false,
+            prop_switch_from: HomeProp::Divination,
+            prop_switch_to: HomeProp::Divination,
             prop_switch_t: 1.0,
+            prop_switch_batted: false,
             scroll_open_t: 0.0,
             scroll_ink_t: 0.0,
             crane_t: 0.0,
@@ -312,11 +404,30 @@ impl App {
                 slot_idx: 0,
                 card_idx: 0,
                 reversed: false,
+                slashed: false,
             },
             tarot_diary_open: false,
             tarot_diary_t: 0.0,
             tarot_hourglass_spin: 0.0,
             tarot_bell_shake: 0.0,
+            tarot_particles: Vec::with_capacity(160),
+            tarot_rings: Vec::new(),
+            tarot_flashes: Vec::new(),
+            tarot_slashes: Vec::new(),
+            tarot_god_rays: Vec::new(),
+            tarot_beam_t: 0.0,
+            tarot_shake_amp: 0.0,
+            tarot_slot_slam: [0.0; 3],
+            hud_hint_alpha: 0.0,
+            hud_hint_linger: 4.5,
+            hud_a_down: false,
+            hud_b_down: false,
+            hud_x_down: false,
+            hud_y_down: false,
+            hud_l1_down: false,
+            hud_r1_down: false,
+            hud_dpad_dir: None,
+            hud_stick_active: false,
 
             explain_msg: String::new(),
             explain_timer: 0.0,
@@ -751,7 +862,10 @@ impl App {
             slot_idx,
             card_idx,
             reversed,
+            slashed: false,
         };
+        // Launch burst from lifted fan card
+        self.emit_tarot_prop_burst(start_x, start_y, 16);
         // Move cursor to next unused card
         for step in 1..=8 {
             let cand = (fan_idx + step) % 8;
@@ -763,10 +877,251 @@ impl App {
         sfx.play(Sfx::Card);
     }
 
+    fn spawn_tarot_particle(&mut self, p: TarotParticle) {
+        if self.tarot_particles.len() < 180 {
+            self.tarot_particles.push(p);
+        }
+    }
+
+    fn emit_tarot_edge_embers(&mut self, cx: f32, cy: f32, w: f32, h: f32, count: usize, intensity: f32) {
+        let hw = w * 0.5;
+        let hh = h * 0.5;
+        for _ in 0..count {
+            let edge = (self.rand_f32() * 4.0) as u8;
+            let t = self.rand_f32() * 2.0 - 1.0;
+            let (px, py) = match edge {
+                0 => (cx + t * hw, cy - hh),
+                1 => (cx + hw, cy + t * hh),
+                2 => (cx + t * hw, cy + hh),
+                _ => (cx - hw, cy + t * hh),
+            };
+            let is_wisp = self.rand_f32() < 0.25;
+            let r1 = self.rand_f32();
+            let r2 = self.rand_f32();
+            let r3 = self.rand_f32();
+            let col_idx = if r3 < 0.35 { 0 } else if r3 < 0.85 { 1 } else { 2 };
+            self.spawn_tarot_particle(TarotParticle {
+                x: px,
+                y: py,
+                vx: (r1 - 0.5) * 20.0,
+                vy: -(22.0 + r2 * 44.0) * intensity,
+                drag: 0.96,
+                size: if is_wisp { 5.0 + r1 * 6.0 } else { 1.4 + r2 * 2.4 },
+                life: 0.0,
+                max_life: 0.48 + r3 * 0.62,
+                kind: if is_wisp {
+                    TarotParticleKind::Wisp
+                } else if r1 < 0.28 {
+                    TarotParticleKind::Star
+                } else {
+                    TarotParticleKind::Ember
+                },
+                col_idx,
+            });
+        }
+    }
+
+    fn emit_tarot_prop_burst(&mut self, cx: f32, cy: f32, count: usize) {
+        for i in 0..count {
+            let ang = (i as f32 / count.max(1) as f32) * std::f32::consts::TAU + self.rand_f32() * 0.35;
+            let spd = 48.0 + self.rand_f32() * 125.0;
+            let is_streak = i % 3 == 0;
+            let r1 = self.rand_f32();
+            let r2 = self.rand_f32();
+            self.spawn_tarot_particle(TarotParticle {
+                x: cx + ang.cos() * 12.0,
+                y: cy + ang.sin() * 10.0,
+                vx: ang.cos() * spd,
+                vy: ang.sin() * spd - 16.0,
+                drag: 0.92,
+                size: if is_streak { 2.2 + r1 * 2.4 } else { 1.8 + r1 * 2.6 },
+                life: 0.0,
+                max_life: 0.45 + r2 * 0.55,
+                kind: if is_streak {
+                    TarotParticleKind::Streak
+                } else if i % 4 == 1 {
+                    TarotParticleKind::Star
+                } else {
+                    TarotParticleKind::Ember
+                },
+                col_idx: if i % 4 == 0 { 0 } else if i % 5 == 0 { 3 } else { 1 },
+            });
+        }
+        self.tarot_rings.push(TarotRing {
+            x: cx,
+            y: cy,
+            r: 12.0,
+            max_r: 72.0,
+            width: 3.0,
+            life: 0.0,
+            max_life: 0.52,
+            major: false,
+        });
+    }
+
+    fn emit_tarot_sand_cascade(&mut self, cx: f32, cy: f32) {
+        for i in 0..28 {
+            let r1 = self.rand_f32();
+            let r2 = self.rand_f32();
+            let r3 = self.rand_f32();
+            self.spawn_tarot_particle(TarotParticle {
+                x: cx + (r1 - 0.5) * 18.0,
+                y: cy - 22.0 + r2 * 28.0,
+                vx: (r3 - 0.5) * 28.0,
+                vy: 18.0 + r2 * 46.0,
+                drag: 0.96,
+                size: 1.5 + r1 * 2.0,
+                life: 0.0,
+                max_life: 0.45 + r3 * 0.42,
+                kind: if i % 4 == 0 { TarotParticleKind::Star } else { TarotParticleKind::Ember },
+                col_idx: if i % 2 == 0 { 0 } else { 1 },
+            });
+        }
+    }
+
+    fn emit_tarot_slam_vfx(&mut self, cx: f32, cy: f32, is_major: bool) {
+        self.tarot_shake_amp = if is_major { 4.8 } else { 2.8 };
+        self.tarot_flashes.push(TarotFlash {
+            x: cx,
+            y: cy,
+            r: if is_major { 96.0 } else { 68.0 },
+            life: 0.0,
+            max_life: if is_major { 0.48 } else { 0.34 },
+        });
+        self.tarot_rings.push(TarotRing {
+            x: cx,
+            y: cy,
+            r: 16.0,
+            max_r: if is_major { 126.0 } else { 88.0 },
+            width: if is_major { 4.2 } else { 2.8 },
+            life: 0.0,
+            max_life: if is_major { 0.68 } else { 0.50 },
+            major: is_major,
+        });
+        if is_major {
+            let rot = self.rand_f32() * 6.28;
+            self.tarot_god_rays.push(TarotGodRay {
+                x: cx,
+                y: cy,
+                rot,
+                rays: 10,
+                life: 0.0,
+                max_life: 1.15,
+                major: true,
+            });
+        }
+        self.emit_tarot_prop_burst(cx, cy, if is_major { 34 } else { 20 });
+    }
+
+    fn update_tarot_vfx(&mut self, dt: f32) {
+        let step60 = dt * 60.0;
+        if self.tarot_shake_amp > 0.05 {
+            self.tarot_shake_amp *= 0.001_f32.powf(dt);
+        } else {
+            self.tarot_shake_amp = 0.0;
+        }
+        if self.tarot_beam_t > 0.0 {
+            self.tarot_beam_t = (self.tarot_beam_t - dt / 0.95).max(0.0);
+        }
+        for s in &mut self.tarot_slot_slam {
+            if *s > 0.0 {
+                *s = (*s - dt / 0.26).max(0.0);
+            }
+        }
+
+        // Ambient golden embers around hovered fan card OR open diary
+        if self.tarot_diary_open {
+            if self.rand_f32() < 0.65 {
+                self.emit_tarot_edge_embers(320.0, 240.0, 520.0, 360.0, 1, 0.72);
+            }
+        } else {
+            if self.tarot_drawn.len() < 3 && !self.tarot_flight.active && !self.tarot_fan_used[self.tarot_fan_cursor] {
+                const FAN_HOVER: [(f32, f32); 8] = [
+                    (142.0, 138.0), (186.0, 118.0), (234.0, 105.0), (286.0, 98.0),
+                    (344.0, 98.0),  (396.0, 105.0), (444.0, 118.0), (488.0, 138.0),
+                ];
+                let (hx, hy) = FAN_HOVER[self.tarot_fan_cursor.min(7)];
+                if self.rand_f32() < 0.85 {
+                    self.emit_tarot_edge_embers(hx, hy, 70.0, 136.0, 2, 0.95);
+                }
+            }
+            // Ambient shimmer on revealed slots
+            let drawn_copy: Vec<(usize, bool)> = self.tarot_drawn.iter().enumerate().map(|(i, d)| (i, d.card_idx < 22)).collect();
+            for (idx, is_major) in drawn_copy {
+                if self.rand_f32() < if is_major { 0.36 } else { 0.16 } {
+                    let sx = 222.0 + idx as f32 * 98.0;
+                    self.emit_tarot_edge_embers(sx, 286.0, 66.0, 127.0, 1, if is_major { 0.85 } else { 0.55 });
+                }
+            }
+        }
+
+        // Advance particles
+        let t_now = self.time;
+        for p in &mut self.tarot_particles {
+            p.life += dt;
+            if p.drag > 0.0 {
+                let d = p.drag.powf(step60);
+                p.vx *= d;
+                p.vy *= d;
+            }
+            p.x += p.vx * dt;
+            p.y += p.vy * dt;
+            if p.kind != TarotParticleKind::Streak {
+                p.x += (t_now * 4.5 + p.y * 0.05).sin() * 12.0 * dt;
+            }
+        }
+        self.tarot_particles.retain(|p| p.life < p.max_life);
+        for rg in &mut self.tarot_rings { rg.life += dt; }
+        self.tarot_rings.retain(|rg| rg.life < rg.max_life);
+        for fl in &mut self.tarot_flashes { fl.life += dt; }
+        self.tarot_flashes.retain(|fl| fl.life < fl.max_life);
+        for sl in &mut self.tarot_slashes { sl.life += dt; }
+        self.tarot_slashes.retain(|sl| sl.life < sl.max_life);
+        for gr in &mut self.tarot_god_rays { gr.life += dt; }
+        self.tarot_god_rays.retain(|gr| gr.life < gr.max_life);
+    }
+
     pub fn update(&mut self, dt: f32, ctrl: &Controls, sfx: &SoundBank) {
         let dt = dt.min(0.05).max(0.001);
         let step60 = dt * 60.0;
         self.time += dt;
+
+        // Track live pressed states & pure-fade linger for element-style bottom-right button HUD
+        self.hud_a_down = ctrl.down(Button::A);
+        self.hud_b_down = ctrl.down(Button::B);
+        self.hud_x_down = ctrl.down(Button::X);
+        self.hud_y_down = ctrl.down(Button::Y);
+        self.hud_l1_down = ctrl.down(Button::L1);
+        self.hud_r1_down = ctrl.down(Button::R1);
+        self.hud_dpad_dir = if ctrl.down(Button::Up) {
+            Some(0)
+        } else if ctrl.down(Button::Down) {
+            Some(1)
+        } else if ctrl.down(Button::Left) {
+            Some(2)
+        } else if ctrl.down(Button::Right) {
+            Some(3)
+        } else {
+            None
+        };
+        let (slx, sly) = ctrl.stick();
+        self.hud_stick_active = slx.hypot(sly) > 0.25;
+        let any_activity = self.hud_a_down
+            || self.hud_b_down
+            || self.hud_x_down
+            || self.hud_y_down
+            || self.hud_l1_down
+            || self.hud_r1_down
+            || self.hud_dpad_dir.is_some()
+            || self.hud_stick_active;
+        if any_activity {
+            self.hud_hint_linger = 4.2;
+        } else if self.hud_hint_linger > 0.0 {
+            self.hud_hint_linger = (self.hud_hint_linger - dt).max(0.0);
+        }
+        let target_hud_a = if self.hud_hint_linger > 0.0 { 1.0 } else { 0.26 };
+        let hud_rate = if target_hud_a > self.hud_hint_alpha { dt / 0.20 } else { dt / 0.65 };
+        self.hud_hint_alpha += (target_hud_a - self.hud_hint_alpha).clamp(-hud_rate, hud_rate);
 
         if self.explain_timer > 0.0 {
             self.explain_timer = (self.explain_timer - dt).max(0.0);
@@ -779,6 +1134,7 @@ impl App {
                 self.crane_t = 0.0;
                 self.crane_target = None;
                 self.screen = target;
+                self.hud_hint_linger = 4.5;
                 if target == Screen::Hub {
                     self.hub_focus_right = false;
                     self.hub_bazi_halo = 1.0;
@@ -790,8 +1146,22 @@ impl App {
 
         match self.screen {
             Screen::Home => {
-                if self.prop_switch_t < 1.0 {
-                    self.prop_switch_t = (self.prop_switch_t + dt * 3.8).min(1.0);
+                if self.prop_switch_active {
+                    self.prop_switch_t += dt / 1.35;
+                    if !self.prop_switch_batted && self.prop_switch_t >= 0.11 {
+                        self.prop_switch_batted = true;
+                        sfx.play(Sfx::Card);
+                    }
+                    if self.prop_switch_t >= 0.50 {
+                        self.home_prop = self.prop_switch_to;
+                    }
+                    if self.prop_switch_t >= 1.0 {
+                        self.prop_switch_t = 1.0;
+                        self.prop_switch_active = false;
+                        self.home_prop = self.prop_switch_to;
+                        sfx.play(Sfx::Tick);
+                    }
+                    return;
                 }
                 if ctrl.pressed(Button::L1) || ctrl.pressed(Button::L2) {
                     self.screen = Screen::BlueScroll;
@@ -804,11 +1174,15 @@ impl App {
                     self.scroll_ink_t = 0.0;
                     sfx.play(Sfx::Card);
                 } else if ctrl.pressed(Button::Left) || ctrl.pressed(Button::Right) {
-                    self.home_prop = match self.home_prop {
+                    let next = match self.home_prop {
                         HomeProp::Divination => HomeProp::Tarot,
                         HomeProp::Tarot => HomeProp::Divination,
                     };
+                    self.prop_switch_from = self.home_prop;
+                    self.prop_switch_to = next;
                     self.prop_switch_t = 0.0;
+                    self.prop_switch_active = true;
+                    self.prop_switch_batted = false;
                     sfx.play(Sfx::Tick);
                 } else if ctrl.pressed(Button::A) {
                     self.crane_t = 0.0;
@@ -1331,6 +1705,7 @@ impl App {
             }
 
             Screen::Tarot => {
+                self.update_tarot_vfx(dt);
                 if self.tarot_hourglass_spin > 0.0 {
                     self.tarot_hourglass_spin = (self.tarot_hourglass_spin - dt * 2.4).max(0.0);
                 }
@@ -1341,7 +1716,24 @@ impl App {
                 self.tarot_diary_t += (td - self.tarot_diary_t).clamp(-dt / 0.32, dt / 0.32);
 
                 if self.tarot_flight.active {
-                    self.tarot_flight.t += dt / 0.52;
+                    self.tarot_flight.t += dt / 0.56;
+                    let u = self.tarot_flight.t.clamp(0.0, 1.0);
+                    let ease = 1.0 - (1.0 - u).powi(3);
+                    let fx = self.tarot_flight.start_x + (self.tarot_flight.end_x - self.tarot_flight.start_x) * ease;
+                    let fy = self.tarot_flight.start_y + (self.tarot_flight.end_y - self.tarot_flight.start_y) * ease - (u * std::f32::consts::PI).sin() * 52.0;
+                    // Continuous parabolic golden comet trail during flight!
+                    self.emit_tarot_edge_embers(fx, fy, 26.0, 44.0, 2, 1.15);
+                    // Blinding 90deg mid-flip vertical golden light slash!
+                    if !self.tarot_flight.slashed && u >= 0.48 {
+                        self.tarot_flight.slashed = true;
+                        self.tarot_slashes.push(TarotSlash {
+                            x: fx,
+                            y: fy,
+                            h: 158.0,
+                            life: 0.0,
+                            max_life: 0.24,
+                        });
+                    }
                     if self.tarot_flight.t >= 1.0 {
                         let f = self.tarot_flight;
                         self.tarot_flight.active = false;
@@ -1349,6 +1741,14 @@ impl App {
                             card_idx: f.card_idx,
                             reversed: f.reversed,
                         });
+                        let is_major = f.card_idx < 22;
+                        if f.slot_idx < 3 {
+                            self.tarot_slot_slam[f.slot_idx] = 1.0;
+                        }
+                        self.emit_tarot_slam_vfx(f.end_x, f.end_y, is_major);
+                        if self.tarot_drawn.len() >= 3 {
+                            self.tarot_beam_t = 1.0;
+                        }
                         let c = &LUNA_DECK[f.card_idx];
                         let orient = if f.reversed { "逆位" } else { "正位" };
                         let slot = TAROT_SPREADS[self.tarot_spread_idx].1[f.slot_idx];
@@ -1372,6 +1772,7 @@ impl App {
                 }
                 if ctrl.pressed(Button::Y) {
                     self.tarot_hourglass_spin = 1.0;
+                    self.emit_tarot_sand_cascade(64.0, 213.0);
                     self.reshuffle_tarot();
                     self.show_explain("沙漏倒轉：七十八張 LUNA 牌陣已重新洗勻。");
                     sfx.play(Sfx::Card);
@@ -1380,6 +1781,7 @@ impl App {
                 if ctrl.pressed(Button::X) {
                     self.tarot_spread_idx = (self.tarot_spread_idx + 1) % TAROT_SPREADS.len();
                     self.tarot_bell_shake = 1.0;
+                    self.emit_tarot_prop_burst(68.0, 312.0, 20);
                     self.show_explain(format!("牌陣已切換：{}", TAROT_SPREADS[self.tarot_spread_idx].0));
                     sfx.play(Sfx::Bell);
                     return;

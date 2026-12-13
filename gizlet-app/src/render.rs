@@ -1,6 +1,6 @@
 //! 60fps raylib renderer for all 5 Cat Calendar (喵曆) scenes, adaptive to any screen size.
 
-use crate::app::{App, HomeProp, LiuyaoSub, Screen, SIX_REL, SIX_SPIRITS, YAO_POS};
+use crate::app::{App, HomeProp, LiuyaoSub, Screen, TarotParticleKind, SIX_REL, SIX_SPIRITS, YAO_POS};
 use crate::divination_data::{LUNA_DECK, SHENGBEI_OUTCOMES, TAROT_SPREADS};
 use crate::lunar::{
     almanac_for_solar, cn_num, current_local_datetime, days_in_solar_month, hidden_gods_str,
@@ -25,7 +25,9 @@ pub struct Assets {
     pub tassel_blue: ffi::Texture2D,
     pub tassel_red: ffi::Texture2D,
     pub cat_torso: ffi::Texture2D,
+    pub cat_torso_both_open: ffi::Texture2D,
     pub cat_paw_left: ffi::Texture2D,
+    pub cat_paw_raised: ffi::Texture2D,
     pub cat_ear_left: ffi::Texture2D,
     pub cat_ear_right: ffi::Texture2D,
     pub cat_head: ffi::Texture2D,
@@ -97,7 +99,7 @@ fn collect_codepoints() -> Vec<i32> {
         "公曆選擇年份月份日期時辰",
         "塔羅牌陣現況阻力指引過去現在未來心意阻礙走向正位逆位沙漏倒轉七十八張已重新洗勻切換典籍翻閱解讀",
         "宜忌沖煞東南西北鼠牛虎兔龍蛇馬羊猴雞狗豬祭祀祈福求嗣開光出行嫁娶納采訂盟開市立券修造動土栽種納畜安床會親友沐浴裁衣冠笄移徙交易掛匾納財齋醮解除掃舍安葬破土伐木作梁詞訟遠行掘井開倉出貨財置產針灸造橋入宅安門修墳行喪作灶",
-        "儀政秘諭音餘納七四次節氣值神喵曆暦歲匱黃道堂刻吉欄編微調呼滾輪退換覽鍵方向短長按停秒留自±拋輯錢住切力蓄鬆開拉翻折",
+        "儀政秘諭音餘納七四次節氣值神喵曆暦歲匱黃道堂刻吉欄編微調呼滾輪退換覽鍵方向短長按停秒留自±拋輯錢住切力蓄鬆開拉翻折式返模閱",
         "·・，。：；！？「」（）《》○×／—…　ＡＢＸＹＬＲ１２"
     );
     add_str(static_corpus, &mut set);
@@ -192,7 +194,9 @@ impl Assets {
             tassel_blue: load_tex(root, "images/rig/tassel-blue.png"),
             tassel_red: load_tex(root, "images/rig/tassel-red.png"),
             cat_torso: load_tex(root, "images/rig/cat-torso.png"),
+            cat_torso_both_open: load_tex(root, "images/rig/cat-torso-both-open.png"),
             cat_paw_left: load_tex(root, "images/rig/cat-paw-left-rest.png"),
+            cat_paw_raised: load_tex(root, "images/rig/cat-paw-left-raised.png"),
             cat_ear_left: load_tex(root, "images/rig/cat-ear-left.png"),
             cat_ear_right: load_tex(root, "images/rig/cat-ear-right.png"),
             cat_head: load_tex(root, "images/rig/cat-head.png"),
@@ -501,8 +505,9 @@ pub fn draw_app(app: &App, a: &Assets) {
         draw_tex_fit(dst_tex, 0.0, 0.0, VW, VH, col_a(255, 255, 255, ease));
     }
 
-    // Transient bottom explain bar (auto-fades out smoothly in final 0.85s)
-    if app.explain_timer > 0.0 && !app.explain_msg.is_empty() {
+    // Transient bottom explain bar (auto-fades out smoothly in final 0.85s; omitted on Bazi/Liuyao where element-style fading HUD lives)
+    let allow_explain = !matches!(app.screen, Screen::BaziWheel | Screen::BaziChart | Screen::Liuyao);
+    if allow_explain && app.explain_timer > 0.0 && !app.explain_msg.is_empty() {
         let alpha = (app.explain_timer / 0.85).min(1.0);
         unsafe {
             ffi::DrawRectangle(16, 446, 608, 28, col_a(14, 24, 28, 0.88 * alpha));
@@ -524,8 +529,49 @@ pub fn draw_app(app: &App, a: &Assets) {
     }
 }
 
+fn smoothstep(edge0: f32, edge1: f32, x: f32) -> f32 {
+    let t = ((x - edge0) / (edge1 - edge0)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+fn lerp(a: f32, b: f32, t: f32) -> f32 {
+    a + (b - a) * t
+}
+
+fn draw_rig_part_xform(
+    tex: ffi::Texture2D,
+    rect: [f32; 4],
+    pivot: [f32; 2],
+    dx: f32,
+    dy: f32,
+    sx: f32,
+    sy: f32,
+    rot_deg: f32,
+    flip_x: bool,
+    tint: ffi::Color,
+) {
+    if tex.id == 0 || tint.a == 0 {
+        return;
+    }
+    const S: f32 = 1.0 / 1.8;
+    let x = rect[0] * S;
+    let y = rect[1] * S;
+    let w = (rect[2] - rect[0]) * S * sx;
+    let h = (rect[3] - rect[1]) * S * sy;
+    let px = pivot[0] * S;
+    let py = pivot[1] * S;
+    let src_w = if flip_x { -(tex.width as f32) } else { tex.width as f32 };
+    let src = ffi::Rectangle { x: 0.0, y: 0.0, width: src_w, height: tex.height as f32 };
+    let dst = ffi::Rectangle { x: px + dx, y: py + dy, width: w, height: h };
+    let origin = ffi::Vector2 { x: (px - x) * sx, y: (py - y) * sy };
+    unsafe {
+        ffi::DrawTexturePro(tex, src, dst, origin, rot_deg, tint);
+    }
+}
+
 fn draw_home(app: &App, a: &Assets) {
     // Exact 1152x864 rects & anatomical pivots from ui/cat-rig-25d.js & ui/media/rig/rig-manifest.json
+    const S: f32 = 1.0 / 1.8;
     const R_TASSEL_BLUE: [f32; 4] = [264.0, 120.0, 312.0, 220.0];
     const R_TASSEL_RED: [f32; 4]  = [840.0, 120.0, 888.0, 220.0];
     const R_EAR_LEFT: [f32; 4]    = [352.0, 268.0, 504.0, 412.0];
@@ -533,61 +579,238 @@ fn draw_home(app: &App, a: &Assets) {
     const R_HEAD: [f32; 4]        = [256.0, 260.0, 896.0, 668.0];
     const R_TORSO: [f32; 4]       = [212.0, 540.0, 940.0, 784.0];
     const R_PAW_LEFT: [f32; 4]    = [310.0, 646.0, 514.0, 784.0];
+    const R_PAW_RAISED: [f32; 4]  = [300.0, 520.0, 592.0, 760.0];
     const R_PROP: [f32; 4]        = [436.0, 590.0, 716.0, 824.0];
     const R_TABLE_FRONT: [f32; 4] = [172.0, 740.0, 980.0, 864.0];
 
-    let t = app.time;
-    let breath = (t * 1.65).sin();
-    let sway = (t * 1.25).sin() * 2.8;
-    let ear_tw = if (t % 4.6) < 0.22 { ((t % 4.6) * 28.0).sin() * 4.5 } else { 0.0 };
-    let head_rot = (t * 0.65).sin() * 1.15;
-    let head_dy = breath * 1.8;
-
-    // 1. Background paper with hanging scrolls & teal tablecloth already painted at exact 1152x864
-    draw_tex_fit(a.bg_paper, 0.0, 0.0, VW, VH, col(255, 255, 255, 255));
-
-    // 2. Twin pendulum scroll tassels anchored at exact cord knots [287, 122] and [864, 122]
-    draw_rig_part(a.tassel_blue, R_TASSEL_BLUE, [287.0, 122.0], 0.0, 0.0, sway, col(255, 255, 255, 255));
-    draw_rig_part(a.tassel_red,  R_TASSEL_RED,  [864.0, 122.0], 0.0, 0.0, -sway * 0.9, col(255, 255, 255, 255));
-
-    // 3. Orange cat torso + resting left paw anchored cleanly on the table rim
-    draw_rig_part(a.cat_torso,    R_TORSO,    [576.0, 686.0], 0.0, breath * 0.85, 0.0, col(255, 255, 255, 255));
-    draw_rig_part(a.cat_paw_left, R_PAW_LEFT, [436.0, 738.0], 0.0, breath * 0.45, 0.0, col(255, 255, 255, 255));
-
-    // 4. Ears sitting behind head crown, pivoting at ear roots [442, 354] & [712, 350]
-    draw_rig_part(a.cat_ear_left,  R_EAR_LEFT,  [442.0, 354.0], 0.0, head_dy, head_rot - ear_tw, col(255, 255, 255, 255));
-    draw_rig_part(a.cat_ear_right, R_EAR_RIGHT, [712.0, 350.0], 0.0, head_dy, head_rot + ear_tw * 0.5, col(255, 255, 255, 255));
-
-    // 5. Spherical cat head pivoting at neck/head center [576, 480]
-    draw_rig_part(a.cat_head, R_HEAD, [576.0, 480.0], 0.0, head_dy, head_rot, col(255, 255, 255, 255));
-
-    // 6. Active desk prop in front of cat chest [436, 590, 716, 824]
-    let u = app.prop_switch_t;
-    let slide_y = (1.0 - u) * 34.0;
-    let prop_tex = match app.home_prop {
+    let prop_tex_of = |p: HomeProp| match p {
         HomeProp::Divination => a.prop_compass,
         HomeProp::Tarot => a.prop_tarot,
     };
-    draw_rig_part(
-        prop_tex,
-        R_PROP,
-        [576.0, 707.0],
-        0.0,
-        slide_y,
-        0.0,
-        col_a(255, 255, 255, u.clamp(0.12, 1.0)),
-    );
-    // Foreground teal tablecloth mask ONLY during prop-switch emergence (matches cat-rig-25d.js!)
-    if u < 0.99 {
-        draw_rig_part(
-            a.table_front,
-            R_TABLE_FRONT,
-            [576.0, 802.0],
-            0.0,
-            0.0,
-            0.0,
-            col_a(255, 255, 255, (1.0 - u).min(1.0)),
-        );
+
+    let t = app.time;
+    let mut breath = (t * 1.65).sin();
+    let mut sway_l = (t * 1.25).sin() * 2.8;
+    let mut sway_r = -sway_l * 0.9;
+    let ear_tw = if (t % 4.6) < 0.22 { ((t % 4.6) * 28.0).sin() * 4.5 } else { 0.0 };
+
+    let mut cat_duck_y = 0.0_f32;
+    let mut head_tx = 0.0_f32;
+    let mut head_ty = breath * 1.8;
+    let mut head_rot = (t * 0.65).sin() * 1.15;
+    let mut ear_l_rot = head_rot - ear_tw;
+    let mut ear_r_rot = head_rot + ear_tw * 0.5;
+
+    let mut both_open = false;
+    let mut rest_alpha = 1.0_f32;
+    let mut raised_l_alpha = 0.0_f32;
+    let mut raised_r_alpha = 0.0_f32;
+    let mut table_alpha = 0.0_f32;
+    let mut prop_behind_table = false;
+
+    let mut prop_tex = prop_tex_of(app.home_prop);
+    let mut prop_tx = 0.0_f32;
+    let mut prop_ty = 0.0_f32;
+    let mut prop_sx = 1.0_f32;
+    let mut prop_sy = 1.0_f32;
+    let mut prop_rot = 0.0_f32;
+    let mut prop_alpha = 1.0_f32;
+
+    // Raised paw placement (in virtual 640x480 offsets)
+    let mut paw_l_dx = 0.0_f32;
+    let mut paw_l_dy = 0.0_f32;
+    let mut paw_l_rot = 0.0_f32;
+    let mut paw_r_dx = 0.0_f32;
+    let mut paw_r_dy = 0.0_f32;
+    let mut paw_r_rot = 0.0_f32;
+
+    if app.prop_switch_active {
+        let u = app.prop_switch_t.clamp(0.0, 1.0);
+        sway_l = (u * std::f32::consts::PI * 3.0).sin() * 3.8;
+        sway_r = -sway_l;
+        breath = 0.0;
+
+        if u < 0.28 {
+            // PHASE 1 (0.00..0.28): Mischievous left paw swipes across table batting old prop off right edge!
+            let p = u / 0.28;
+            let env = (p * std::f32::consts::PI).sin();
+            let sp = smoothstep(0.06, 0.86, p);
+            rest_alpha = 1.0 - smoothstep(0.02, 0.14, p) * (1.0 - smoothstep(0.84, 0.98, p));
+            raised_l_alpha = smoothstep(0.04, 0.16, p) * (1.0 - smoothstep(0.82, 0.98, p));
+            paw_l_dx = lerp(-8.0, 74.0, sp);
+            paw_l_dy = lerp(8.0, 42.0, sp) - (sp * std::f32::consts::PI).sin() * 16.0;
+            paw_l_rot = lerp(-8.0, 32.0, sp);
+
+            let hit = ((p - 0.38) / 0.62).clamp(0.0, 1.0);
+            let hit_ease = hit * hit * (1.6 - 0.6 * hit);
+            prop_tex = prop_tex_of(app.prop_switch_from);
+            prop_tx = hit_ease * 560.0 * S;
+            prop_ty = (-(hit * std::f32::consts::PI).sin() * 52.0 + hit * hit * 110.0) * S;
+            prop_rot = hit_ease * 34.0;
+            prop_sx = lerp(1.0, 0.84, hit);
+            prop_sy = prop_sx;
+            prop_alpha = 1.0 - smoothstep(0.72, 1.0, hit);
+
+            head_tx = 8.0 * S * env;
+            head_ty = 5.0 * S * env;
+            head_rot = 3.2 * env;
+            ear_l_rot = head_rot - 2.5 * env;
+            ear_r_rot = head_rot + 2.0 * env;
+        } else if u < 0.54 {
+            // PHASE 2 (0.28..0.54): Duck smoothly down behind teal tablecloth & rummage under desk!
+            let p = (u - 0.28) / 0.26;
+            let duck_down = smoothstep(0.0, 0.62, p);
+            let rummage = smoothstep(0.50, 1.0, p);
+            let wig = ((p - 0.50) * std::f32::consts::PI * 5.0).sin() * rummage;
+            cat_duck_y = (duck_down * 384.0 + ((p - 0.50) * std::f32::consts::PI * 7.0).sin() * 8.0 * rummage) * S;
+            table_alpha = smoothstep(0.0, 0.18, p);
+            prop_alpha = 0.0;
+            rest_alpha = 1.0 - smoothstep(0.05, 0.35, p);
+            both_open = p > 0.35;
+
+            head_tx = wig * 16.0 * S;
+            head_ty = cat_duck_y;
+            head_rot = wig * 4.5;
+            ear_l_rot = head_rot + (3.5 * duck_down + wig * 3.5);
+            ear_r_rot = head_rot + (3.5 * duck_down - wig * 3.5);
+        } else if u < 0.86 {
+            // PHASE 3 (0.54..0.86): Rise up from under table cradling new prop with BOTH paws!
+            let p = (u - 0.54) / 0.32;
+            let r_u = (p / 0.64).clamp(0.0, 1.0);
+            let rise = 1.0 - (1.0 - r_u).powi(3);
+            let present_bob = (((p - 0.52) / 0.48).clamp(0.0, 1.0) * std::f32::consts::PI).sin();
+            cat_duck_y = (lerp(384.0, 0.0, rise) - present_bob * 8.0) * S;
+            table_alpha = 1.0;
+            both_open = true;
+            rest_alpha = 0.0;
+
+            let e_u = (p / 0.70).clamp(0.0, 1.0);
+            let prop_emerge = 1.0 - (1.0 - e_u).powi(3);
+            let hold_y = (lerp(190.0, -54.0, prop_emerge) - present_bob * 10.0) * S;
+            raised_l_alpha = smoothstep(0.16, 0.34, p);
+            raised_r_alpha = raised_l_alpha;
+            paw_l_dx = -16.0;
+            paw_l_dy = hold_y + 18.0;
+            paw_l_rot = 12.0;
+            paw_r_dx = 16.0;
+            paw_r_dy = hold_y + 18.0;
+            paw_r_rot = -12.0;
+
+            prop_tex = prop_tex_of(app.prop_switch_to);
+            prop_tx = 0.0;
+            prop_ty = hold_y;
+            prop_sx = lerp(0.90, 1.06, prop_emerge) + present_bob * 0.025;
+            prop_sy = prop_sx;
+            prop_rot = (p * std::f32::consts::PI * 2.0).sin() * 1.6;
+            prop_alpha = smoothstep(0.10, 0.28, p);
+            prop_behind_table = p < 0.38;
+
+            head_ty = cat_duck_y - present_bob * 5.0 * S;
+            head_rot = (p * std::f32::consts::PI * 2.0).sin() * 2.0;
+            ear_l_rot = head_rot - 2.5 * present_bob;
+            ear_r_rot = head_rot + 2.5 * present_bob;
+        } else {
+            // PHASE 4 (0.86..1.00): Gently place new prop onto table with cushion bounce & return paws to rest!
+            let p = (u - 0.86) / 0.14;
+            let place = smoothstep(0.0, 0.78, p);
+            let cushion = (((p - 0.62) / 0.38).clamp(0.0, 1.0) * std::f32::consts::PI).sin();
+            table_alpha = 1.0 - smoothstep(0.35, 0.85, p);
+            both_open = p < 0.58;
+            rest_alpha = smoothstep(0.42, 0.86, p);
+
+            let hold_y = lerp(-54.0, 4.0, place) * S;
+            let spread = lerp(16.0, 38.0, place);
+            raised_l_alpha = 1.0 - smoothstep(0.34, 0.74, p);
+            raised_r_alpha = raised_l_alpha;
+            paw_l_dx = -spread;
+            paw_l_dy = hold_y + 18.0;
+            paw_l_rot = 12.0;
+            paw_r_dx = spread;
+            paw_r_dy = hold_y + 18.0;
+            paw_r_rot = -12.0;
+
+            prop_tex = prop_tex_of(app.prop_switch_to);
+            prop_ty = lerp(-54.0, 0.0, place) * S;
+            prop_sx = lerp(1.06, 1.0, place) + cushion * 0.035;
+            prop_sy = lerp(1.06, 1.0, place) - cushion * 0.03;
+            prop_alpha = 1.0;
+            prop_behind_table = false;
+            head_ty = 0.0;
+            head_rot = 0.0;
+            ear_l_rot = 0.0;
+            ear_r_rot = 0.0;
+        }
+    }
+
+    // 1. Background paper with hanging scrolls & teal tablecloth
+    draw_tex_fit(a.bg_paper, 0.0, 0.0, VW, VH, col(255, 255, 255, 255));
+
+    // 2. Twin pendulum scroll tassels anchored at cord knots [287, 122] and [864, 122]
+    draw_rig_part(a.tassel_blue, R_TASSEL_BLUE, [287.0, 122.0], 0.0, 0.0, sway_l, col(255, 255, 255, 255));
+    draw_rig_part(a.tassel_red,  R_TASSEL_RED,  [864.0, 122.0], 0.0, 0.0, sway_r, col(255, 255, 255, 255));
+
+    // 3. Orange cat torso + resting left paw
+    let torso_tex = if both_open && a.cat_torso_both_open.id != 0 { a.cat_torso_both_open } else { a.cat_torso };
+    draw_rig_part(torso_tex, R_TORSO, [576.0, 686.0], head_tx * 0.4, cat_duck_y + breath * 0.85, 0.0, col(255, 255, 255, 255));
+    if rest_alpha > 0.01 {
+        draw_rig_part(a.cat_paw_left, R_PAW_LEFT, [436.0, 738.0], 0.0, cat_duck_y + breath * 0.45, 0.0, col_a(255, 255, 255, rest_alpha));
+    }
+
+    // 4. Ears behind head crown
+    draw_rig_part(a.cat_ear_left,  R_EAR_LEFT,  [442.0, 354.0], head_tx, head_ty, ear_l_rot, col(255, 255, 255, 255));
+    draw_rig_part(a.cat_ear_right, R_EAR_RIGHT, [712.0, 350.0], head_tx, head_ty, ear_r_rot, col(255, 255, 255, 255));
+
+    // 5. Spherical cat head
+    draw_rig_part(a.cat_head, R_HEAD, [576.0, 480.0], head_tx, head_ty, head_rot, col(255, 255, 255, 255));
+
+    // 6. Prop + raised paws + foreground teal tablecloth depth masking (matches cat-rig-25d.js!)
+    let draw_raised_paws = || {
+        if raised_l_alpha > 0.01 {
+            draw_rig_part_xform(
+                a.cat_paw_raised,
+                R_PAW_RAISED,
+                [446.0, 660.0],
+                paw_l_dx,
+                paw_l_dy,
+                1.0,
+                1.0,
+                paw_l_rot,
+                false,
+                col_a(255, 255, 255, raised_l_alpha),
+            );
+        }
+        if raised_r_alpha > 0.01 {
+            // Mirror left raised paw horizontally around screen center (1152 - x) for right paw cradle!
+            const R_PAW_RAISED_R: [f32; 4] = [560.0, 520.0, 852.0, 760.0];
+            draw_rig_part_xform(
+                a.cat_paw_raised,
+                R_PAW_RAISED_R,
+                [706.0, 660.0],
+                paw_r_dx,
+                paw_r_dy,
+                1.0,
+                1.0,
+                paw_r_rot,
+                true,
+                col_a(255, 255, 255, raised_r_alpha),
+            );
+        }
+    };
+
+    if prop_behind_table {
+        if prop_alpha > 0.01 {
+            draw_rig_part_xform(prop_tex, R_PROP, [576.0, 707.0], prop_tx, prop_ty, prop_sx, prop_sy, prop_rot, false, col_a(255, 255, 255, prop_alpha));
+        }
+        draw_raised_paws();
+    }
+    if table_alpha > 0.01 {
+        draw_rig_part(a.table_front, R_TABLE_FRONT, [576.0, 802.0], 0.0, 0.0, 0.0, col_a(255, 255, 255, table_alpha));
+    }
+    if !prop_behind_table {
+        if prop_alpha > 0.01 {
+            draw_rig_part_xform(prop_tex, R_PROP, [576.0, 707.0], prop_tx, prop_ty, prop_sx, prop_sy, prop_rot, false, col_a(255, 255, 255, prop_alpha));
+        }
+        draw_raised_paws();
     }
 }
 
@@ -1213,15 +1436,35 @@ fn draw_bazi_wheel(app: &App, a: &Assets) {
         draw_text_center(a.font_zh_sm, &preview, 320.0, 368.0, 18.0, 1.4, col_a(30, 24, 18, drum_a));
     }
 
-    // Concise single-line explanation cleanly below the double woodblock border (y = 447)
-    let hint_line = if drum_a > 0.4 {
-        "上下撥選公曆 · 停留 1.5 秒自動換算農曆"
+    // Bottom info bar (y = 446..476): concise left state explanation + element-style flat fading R36S button hints on right!
+    let left_desc = if drum_a > 0.4 {
+        "公曆滾輪 · 停1.5秒自動換算"
     } else if app.bazi_editing {
-        "上下±1微調 · 長推搖桿呼出公曆滾輪 · 按B退出編輯"
+        "微調模式 · 長推搖桿呼出公曆"
     } else {
-        "方向選欄 · 短按A編輯 · 長推搖桿換公曆 · X切乾坤 · 長按A起盤"
+        "生辰撥輪 · 農曆四柱"
     };
-    draw_text_center(a.font_zh_sm, hint_line, 320.0, 449.0, 15.0, 0.6, col_a(34, 28, 22, 0.88));
+    draw_text(a.font_zh_sm, left_desc, 22.0, 450.0, 15.0, 0.5, col_a(34, 28, 22, 0.88));
+
+    let ha = app.hud_hint_alpha;
+    if ha > 0.02 {
+        let cy_h = 458.0;
+        let mut rx = 620.0;
+        if drum_a > 0.4 {
+            rx = draw_hud_item_face(a, rx, cy_h, "B", "退出", ha, app.hud_b_down, true);
+            let _ = draw_hud_item_dpad(a, rx, cy_h, "選公曆", ha, app.hud_dpad_dir, true);
+        } else if app.bazi_editing {
+            rx = draw_hud_item_face(a, rx, cy_h, "B", "退出", ha, app.hud_b_down, true);
+            rx = draw_hud_item_stick(a, rx, cy_h, "長推公曆", ha, app.hud_stick_active, true);
+            let _ = draw_hud_item_dpad(a, rx, cy_h, "±1", ha, app.hud_dpad_dir, true);
+        } else {
+            rx = draw_hud_item_face(a, rx, cy_h, "B", "返回", ha, app.hud_b_down, true);
+            rx = draw_hud_item_hold(a, rx, cy_h, "A", "起盤", ha, app.hud_a_down, app.bazi_cast_charge, app.time, true);
+            rx = draw_hud_item_face(a, rx, cy_h, "X", "乾坤", ha, app.hud_x_down, true);
+            rx = draw_hud_item_face(a, rx, cy_h, "A", "編輯", ha, app.hud_a_down && app.bazi_cast_charge < 0.05, true);
+            let _ = draw_hud_item_dpad(a, rx, cy_h, "選欄", ha, app.hud_dpad_dir, true);
+        }
+    }
 
     if u < 0.999 {
         unsafe { ffi::EndScissorMode(); }
@@ -1416,11 +1659,22 @@ fn draw_bazi_chart(app: &App, a: &Assets) {
         }
     }
 
-    // Concise single-line interpretation of the currently selected node below the sheet border (y = 449)
+    // Bottom info bar (y = 446..476): concise left node explanation + element-style fading R36S button hints on right!
     let desc = app.bazi_node_description();
-    let short_desc: String = desc.chars().take(36).collect();
-    let foot = format!("{short_desc} · L1/R1翻折");
-    draw_text_center(a.font_zh_sm, &foot, 320.0, 449.0, 14.5, 0.5, col_a(28, 23, 18, 0.9 * w2));
+    let short_desc: String = desc.chars().take(24).collect();
+    draw_text(a.font_zh_sm, &short_desc, 22.0, 450.0, 14.5, 0.4, col_a(28, 23, 18, 0.92 * w2));
+
+    let ha = app.hud_hint_alpha * w2;
+    if ha > 0.02 {
+        let cy_h = 458.0;
+        let mut rx = 620.0;
+        rx = draw_hud_item_face(a, rx, cy_h, "B", "撥輪", ha, app.hud_b_down, true);
+        if app.bazi_fold == 1 {
+            rx = draw_hud_item_face(a, rx, cy_h, "X", "換五柱", ha, app.hud_x_down, true);
+        }
+        rx = draw_hud_item_shoulder_pair(a, rx, cy_h, "翻折", ha, app.hud_l1_down, app.hud_r1_down, true);
+        let _ = draw_hud_item_dpad(a, rx, cy_h, "閱覽", ha, app.hud_dpad_dir, true);
+    }
 }
 
 fn draw_liuyao(app: &App, a: &Assets) {
@@ -1580,11 +1834,189 @@ fn draw_liuyao(app: &App, a: &Assets) {
                 let w2 = ((app.bei_result_t - 0.16) / 0.6).clamp(0.0, 1.0);
                 let w3 = ((app.bei_result_t - 0.34) / 0.6).clamp(0.0, 1.0);
                 draw_text(a.font_zh, res.title, 24.0, 104.0 + (1.0 - w1) * 4.0, 42.0, 4.0, col_a(11, 9, 7, w1));
-                draw_text(a.font_zh, res.sub, 24.0, 158.0 + (1.0 - w2) * 4.0, 21.0, 1.5, col_a(22, 18, 14, w2));
-                draw_text_wrapped(a.font_zh, res.poem, 24.0, 198.0 + (1.0 - w3) * 4.0, 316.0, 19.0, 0.8, 30.0, col_a(18, 15, 12, w3));
+                draw_text(a.font_zh_sm, res.sub, 24.0, 158.0 + (1.0 - w2) * 4.0, 21.0, 1.5, col_a(22, 18, 14, w2));
+                draw_text_wrapped(a.font_zh_sm, res.poem, 24.0, 198.0 + (1.0 - w3) * 4.0, 316.0, 19.0, 0.8, 30.0, col_a(18, 15, 12, w3));
             }
         }
     }
+
+    // Bottom-right element-style flat fading R36S actionable button HUD (pure opacity fade, zero borders!)
+    let ha = app.hud_hint_alpha;
+    if ha > 0.02 {
+        let cy_h = 458.0;
+        let mut rx = 620.0;
+        rx = draw_hud_item_face(a, rx, cy_h, "B", "返回", ha, app.hud_b_down, false);
+        rx = draw_hud_item_face(a, rx, cy_h, "Y", "重起", ha, app.hud_y_down, false);
+        let sw_lbl = if app.liuyao_sub == LiuyaoSub::Turtle { "聖杯" } else { "龜殼" };
+        rx = draw_hud_item_shoulder_pair(a, rx, cy_h, sw_lbl, ha, app.hud_l1_down || app.hud_x_down, app.hud_r1_down || app.hud_x_down, false);
+        if app.liuyao_sub == LiuyaoSub::Turtle && !app.liuyao_done {
+            rx = draw_hud_item_hold(a, rx, cy_h, "A", "搖卦", ha, app.hud_a_down, app.shell_energy, app.time, false);
+            let _ = draw_hud_item_stick(a, rx, cy_h, "搖動", ha, app.hud_stick_active, false);
+        } else if app.liuyao_sub == LiuyaoSub::Shengbei {
+            rx = draw_hud_item_hold(a, rx, cy_h, "A", "拋杯", ha, app.hud_a_down, app.bei_charge, app.time, false);
+            let _ = draw_hud_item_stick(a, rx, cy_h, "下拉", ha, app.hud_stick_active, false);
+        }
+    }
+}
+
+// ── Element-Style Flat Minimalist Translucent-Grey + Pure-White R36S Button HUD (Zero Borders!) ──
+fn hud_flat_grey(alpha: f32, active: bool, light_bg: bool) -> ffi::Color {
+    if light_bg {
+        // Warm ink-slate neutral on Xuan paper
+        col_a(76, 72, 66, alpha * if active { 0.94 } else { 0.66 })
+    } else {
+        // Neutral translucent grey on teal desk (matches element/src/combo_hud.rs!)
+        col_a(106, 114, 126, alpha * if active { 0.94 } else { 0.68 })
+    }
+}
+
+fn hud_label_col(alpha: f32, light_bg: bool) -> ffi::Color {
+    if light_bg {
+        col_a(44, 38, 32, alpha * 0.88)
+    } else {
+        col_a(236, 238, 242, alpha * 0.86)
+    }
+}
+
+fn draw_hud_item_face(
+    a: &Assets,
+    right_x: f32,
+    cy: f32,
+    key: &str,
+    label: &str,
+    alpha: f32,
+    active: bool,
+    light_bg: bool,
+) -> f32 {
+    let (lw, _) = measure_text(a.font_zh_sm, label, 13.5, 0.4);
+    let lx = right_x - lw;
+    let cx = lx - 14.0;
+    unsafe {
+        ffi::DrawCircle(cx as i32, cy as i32, 9.2, hud_flat_grey(alpha, active, light_bg));
+    }
+    draw_text_center(a.font_zh_sm, key, cx, cy - 6.8, 13.0, 0.0, col_a(255, 255, 255, alpha * 0.98));
+    draw_text(a.font_zh_sm, label, lx, cy - 7.0, 13.5, 0.4, hud_label_col(alpha, light_bg));
+    cx - 19.0
+}
+
+#[allow(clippy::too_many_arguments)]
+fn draw_hud_item_hold(
+    a: &Assets,
+    right_x: f32,
+    cy: f32,
+    key: &str,
+    label: &str,
+    alpha: f32,
+    held: bool,
+    progress: f32,
+    time: f32,
+    light_bg: bool,
+) -> f32 {
+    let (lw, _) = measure_text(a.font_zh_sm, label, 13.5, 0.4);
+    let lx = right_x - lw;
+    let cx = lx - 16.0;
+    unsafe {
+        // Pure flat circular hold arc around button (zero outer track frame, matching element!)
+        let arc_col = hud_flat_grey(alpha, true, light_bg);
+        if progress > 0.01 {
+            ffi::DrawRing(
+                ffi::Vector2 { x: cx, y: cy },
+                10.4,
+                12.6,
+                -90.0,
+                -90.0 + progress.clamp(0.0, 1.0) * 360.0,
+                28,
+                arc_col,
+            );
+        } else {
+            let s0 = -90.0 + (time * 120.0) % 360.0;
+            ffi::DrawRing(
+                ffi::Vector2 { x: cx, y: cy },
+                10.5,
+                12.4,
+                s0,
+                s0 + 112.0,
+                18,
+                col_a(arc_col.r, arc_col.g, arc_col.b, alpha * 0.65),
+            );
+        }
+        ffi::DrawCircle(cx as i32, cy as i32, 9.0, hud_flat_grey(alpha, held, light_bg));
+    }
+    draw_text_center(a.font_zh_sm, key, cx, cy - 6.8, 13.0, 0.0, col_a(255, 255, 255, alpha * 0.98));
+    draw_text(a.font_zh_sm, label, lx, cy - 7.0, 13.5, 0.4, hud_label_col(alpha, light_bg));
+    cx - 21.0
+}
+
+fn draw_hud_item_shoulder_pair(
+    a: &Assets,
+    right_x: f32,
+    cy: f32,
+    label: &str,
+    alpha: f32,
+    l_active: bool,
+    r_active: bool,
+    light_bg: bool,
+) -> f32 {
+    let (lw, _) = measure_text(a.font_zh_sm, label, 13.5, 0.4);
+    let lx = right_x - lw;
+    let rx_btn = lx - 16.0;
+    let lx_btn = rx_btn - 26.0;
+    unsafe {
+        ffi::DrawRectangleRounded(ffi::Rectangle { x: lx_btn - 11.0, y: cy - 7.5, width: 22.0, height: 15.0 }, 0.45, 4, hud_flat_grey(alpha, l_active, light_bg));
+        ffi::DrawRectangleRounded(ffi::Rectangle { x: rx_btn - 11.0, y: cy - 7.5, width: 22.0, height: 15.0 }, 0.45, 4, hud_flat_grey(alpha, r_active, light_bg));
+    }
+    draw_text_center(a.font_zh_sm, "L1", lx_btn, cy - 6.2, 11.5, 0.0, col_a(255, 255, 255, alpha * 0.98));
+    draw_text_center(a.font_zh_sm, "R1", rx_btn, cy - 6.2, 11.5, 0.0, col_a(255, 255, 255, alpha * 0.98));
+    draw_text(a.font_zh_sm, label, lx, cy - 7.0, 13.5, 0.4, hud_label_col(alpha, light_bg));
+    lx_btn - 21.0
+}
+
+fn draw_hud_item_dpad(
+    a: &Assets,
+    right_x: f32,
+    cy: f32,
+    label: &str,
+    alpha: f32,
+    dir: Option<u8>,
+    light_bg: bool,
+) -> f32 {
+    let (lw, _) = measure_text(a.font_zh_sm, label, 13.5, 0.4);
+    let lx = right_x - lw;
+    let cx = lx - 15.0;
+    let c = hud_flat_grey(alpha, dir.is_some(), light_bg);
+    unsafe {
+        ffi::DrawRectangleRounded(ffi::Rectangle { x: cx - 10.0, y: cy - 3.4, width: 20.0, height: 6.8 }, 0.4, 2, c);
+        ffi::DrawRectangleRounded(ffi::Rectangle { x: cx - 3.4, y: cy - 10.0, width: 6.8, height: 20.0 }, 0.4, 2, c);
+        ffi::DrawCircle(cx as i32, cy as i32, 1.8, col_a(255, 255, 255, alpha * 0.72));
+    }
+    draw_text(a.font_zh_sm, label, lx, cy - 7.0, 13.5, 0.4, hud_label_col(alpha, light_bg));
+    cx - 20.0
+}
+
+fn draw_hud_item_stick(
+    a: &Assets,
+    right_x: f32,
+    cy: f32,
+    label: &str,
+    alpha: f32,
+    active: bool,
+    light_bg: bool,
+) -> f32 {
+    let (lw, _) = measure_text(a.font_zh_sm, label, 13.5, 0.4);
+    let lx = right_x - lw;
+    let cx = lx - 15.0;
+    unsafe {
+        ffi::DrawCircle(cx as i32, cy as i32, 8.8, hud_flat_grey(alpha, active, light_bg));
+        // Subtle 4-direction micro-dots around flat stick cap
+        let dot_c = hud_flat_grey(alpha, active, light_bg);
+        ffi::DrawCircle(cx as i32, (cy - 11.4) as i32, 1.4, dot_c);
+        ffi::DrawCircle(cx as i32, (cy + 11.4) as i32, 1.4, dot_c);
+        ffi::DrawCircle((cx - 11.4) as i32, cy as i32, 1.4, dot_c);
+        ffi::DrawCircle((cx + 11.4) as i32, cy as i32, 1.4, dot_c);
+    }
+    draw_text_center(a.font_zh_sm, "L", cx, cy - 6.6, 12.5, 0.0, col_a(255, 255, 255, alpha * 0.98));
+    draw_text(a.font_zh_sm, label, lx, cy - 7.0, 13.5, 0.4, hud_label_col(alpha, light_bg));
+    cx - 21.0
 }
 
 fn draw_luna_card_face(a: &Assets, atlas_idx: u8, cx: f32, cy: f32, w: f32, h: f32, reversed: bool, alpha: f32) {
@@ -1625,21 +2057,22 @@ fn draw_tarot(app: &App, a: &Assets) {
     const SLOT_W: f32 = 66.0;
     const SLOT_H: f32 = 127.0;
 
-    draw_tex_fit(a.tarot_desk, 0.0, 0.0, VW, VH, col(255, 255, 255, 255));
+    // Subtle Hearthstone camera micro-shake on slam impact
+    let shx = if app.tarot_shake_amp > 0.08 { (app.time * 93.0).sin() * app.tarot_shake_amp } else { 0.0 };
+    let shy = if app.tarot_shake_amp > 0.08 { (app.time * 117.0).cos() * app.tarot_shake_amp } else { 0.0 };
 
-    // Diegetic Desk Props matching screen.css lines 1624-1626:
-    // .tarot-hourglass { left: 42; top: 168; w: 44; h: 90 }
-    // .tarot-bell      { left: 34; top: 278; w: 68; h: 68 }
-    // .tarot-book      { right: 34 -> left: 536; top: 256; w: 70; h: 86 }
+    draw_tex_fit(a.tarot_desk, shx, shy, VW, VH, col(255, 255, 255, 255));
+
+    // Diegetic Desk Props matching screen.css lines 1624-1626
     let hg_rot = app.tarot_hourglass_spin * 180.0;
-    draw_tex_centered(a.tarot_hourglass, 64.0, 213.0, 44.0, 90.0, hg_rot, col(255, 255, 255, 255));
+    draw_tex_centered(a.tarot_hourglass, 64.0 + shx, 213.0 + shy, 44.0, 90.0, hg_rot, col(255, 255, 255, 255));
     let bell_rot = (app.tarot_bell_shake * 28.0).sin() * app.tarot_bell_shake * 14.0;
-    draw_tex_centered(a.tarot_bell, 68.0, 312.0, 68.0, 68.0, bell_rot, col(255, 255, 255, 255));
-    let book_glow = if app.tarot_drawn.len() >= 3 { 0.68 + 0.32 * (app.time * 3.0).sin() } else { 0.0 };
+    draw_tex_centered(a.tarot_bell, 68.0 + shx, 312.0 + shy, 68.0, 68.0, bell_rot, col(255, 255, 255, 255));
+    let book_glow = if app.tarot_drawn.len() >= 3 { 0.72 + 0.28 * (app.time * 3.4).sin() } else { 0.0 };
     if book_glow > 0.05 {
-        draw_silhouette_halo(a.tarot_book, 536.0, 256.0, 70.0, 86.0, book_glow, 1.0);
+        draw_silhouette_halo(a.tarot_book, 536.0 + shx, 256.0 + shy, 70.0, 86.0, book_glow, 1.0);
     } else {
-        draw_tex_fit(a.tarot_book, 536.0, 256.0, 70.0, 86.0, col(255, 255, 255, 255));
+        draw_tex_fit(a.tarot_book, 536.0 + shx, 256.0 + shy, 70.0, 86.0, col(255, 255, 255, 255));
     }
 
     // 8 Physical LUNA Fan Cards (58x112, non-focused sit UNDER top cat paws!)
@@ -1653,72 +2086,267 @@ fn draw_tarot(app: &App, a: &Assets) {
             return;
         }
         let (fx, fy, frot) = FAN8[i];
-        // Hearthstone neighbor parting when a card is hovered
         let part_x = if let Some(cur) = active_cursor {
             if !lifted {
                 let d = i as i32 - cur as i32;
                 if d.abs() == 1 { (d as f32) * 8.0 } else if d.abs() == 2 { (d as f32).signum() * 3.5 } else { 0.0 }
             } else { 0.0 }
         } else { 0.0 };
-        let x = fx + part_x;
-        let y = if lifted { fy - 28.0 } else { fy };
+        let x = fx + part_x + shx;
+        let y = (if lifted { fy - 28.0 } else { fy }) + shy;
         let rot = if lifted { 0.0 } else { frot };
         let cw = if lifted { 58.0 * 1.24 } else { 58.0 };
         let ch = if lifted { 112.0 * 1.24 } else { 112.0 };
         if lifted {
-            // Soft volumetric Hearthstone golden aura
-            unsafe { ffi::BeginBlendMode(ffi::BlendMode::BLEND_ADDITIVE as i32); }
-            for k in 0..8 {
-                let ang = k as f32 * std::f32::consts::TAU / 8.0;
-                draw_tex_centered(a.tarot_back, x + ang.cos() * 5.0, y + ang.sin() * 5.0, cw + 4.0, ch + 4.0, 0.0, col(255, 198, 64, 55));
+            // Multi-layer Volumetric Hearthstone Golden Aura (ivory-gold -> amber -> warm orange!)
+            let breath = 0.88 + 0.12 * (app.time * 4.3).sin();
+            unsafe {
+                ffi::BeginBlendMode(ffi::BlendMode::BLEND_ADDITIVE as i32);
+                // Outer warm orange volumetric glow
+                for k in 0..8 {
+                    let ang = k as f32 * std::f32::consts::TAU / 8.0;
+                    draw_tex_centered(a.tarot_back, x + ang.cos() * 9.0, y + ang.sin() * 9.0, cw + 10.0, ch + 10.0, 0.0, col_a(255, 144, 24, 0.16 * breath));
+                }
+                // Mid intense golden aura
+                for k in 0..8 {
+                    let ang = k as f32 * std::f32::consts::TAU / 8.0 + 0.39;
+                    draw_tex_centered(a.tarot_back, x + ang.cos() * 4.5, y + ang.sin() * 4.5, cw + 4.0, ch + 4.0, 0.0, col_a(255, 206, 68, 0.30 * breath));
+                }
+                // Inner blinding ivory-gold halo edge
+                ffi::DrawRectangleRoundedLinesEx(
+                    ffi::Rectangle { x: x - cw * 0.5 - 2.0, y: y - ch * 0.5 - 2.0, width: cw + 4.0, height: ch + 4.0 },
+                    0.12,
+                    4,
+                    2.6,
+                    col_a(255, 248, 198, 0.92 * breath),
+                );
+                ffi::EndBlendMode();
             }
-            unsafe { ffi::EndBlendMode(); }
         }
         draw_tex_centered(a.tarot_back, x, y, cw, ch, rot, col(255, 255, 255, 255));
+        if lifted {
+            // Crisp inner golden rim highlight
+            unsafe {
+                ffi::BeginBlendMode(ffi::BlendMode::BLEND_ADDITIVE as i32);
+                ffi::DrawRectangleRoundedLinesEx(
+                    ffi::Rectangle { x: x - cw * 0.5 + 1.0, y: y - ch * 0.5 + 1.0, width: cw - 2.0, height: ch - 2.0 },
+                    0.10,
+                    4,
+                    1.5,
+                    col_a(255, 244, 190, 0.78),
+                );
+                ffi::EndBlendMode();
+            }
+        }
     };
     for i in 0..8 {
         if Some(i) != active_cursor {
             draw_fan_card(i, false);
         }
     }
-    // Cat paws resting over upper fan edge (exact screen.css: left 183.3, top 0, w 275.6, h 113.3)
-    draw_tex_fit(a.tarot_paws, 183.3, 0.0, 275.6, 113.3, col(255, 255, 255, 255));
-    // Hovered card straightens upright & glides cleanly ABOVE paws!
+    draw_tex_fit(a.tarot_paws, 183.3 + shx, shy, 275.6, 113.3, col(255, 255, 255, 255));
     if let Some(cur) = active_cursor {
         draw_fan_card(cur, true);
     }
 
-    // 3 Exact 70:135 Gold Card Slots fitting inside the 3 painted frames on tarot-desk-clean.jpg (66x127)
+    // 3 Exact 70:135 Gold Card Slots + Slam Bounce + Major Arcana Golden Foil Sweep!
     let spread = &TAROT_SPREADS[app.tarot_spread_idx];
     for s in 0..3 {
-        let (sx, sy) = SLOTS3[s];
+        let (sx, sy) = (SLOTS3[s].0 + shx, SLOTS3[s].1 + shy);
         if let Some(drawn) = app.tarot_drawn.get(s) {
             let card = &LUNA_DECK[drawn.card_idx];
-            draw_luna_card_face(a, card.atlas_idx, sx, sy, SLOT_W, SLOT_H, drawn.reversed, 1.0);
+            let slam_u = app.tarot_slot_slam[s];
+            let slam_sc = if slam_u > 0.0 { 1.0 + (slam_u * std::f32::consts::PI).sin() * 0.08 } else { 1.0 };
+            let cw = SLOT_W * slam_sc;
+            let ch = SLOT_H * slam_sc;
+            let is_major = drawn.card_idx < 22;
+            if is_major {
+                // Soft golden outer shimmer around Major Arcana
+                let pulse = 0.72 + 0.28 * (app.time * 2.6 + s as f32).sin();
+                unsafe {
+                    ffi::BeginBlendMode(ffi::BlendMode::BLEND_ADDITIVE as i32);
+                    ffi::DrawRectangleRoundedLinesEx(
+                        ffi::Rectangle { x: sx - cw * 0.5 - 2.5, y: sy - ch * 0.5 - 2.5, width: cw + 5.0, height: ch + 5.0 },
+                        0.1,
+                        4,
+                        2.2,
+                        col_a(255, 220, 116, 0.65 * pulse),
+                    );
+                    ffi::EndBlendMode();
+                }
+            }
+            draw_luna_card_face(a, card.atlas_idx, sx, sy, cw, ch, drawn.reversed, 1.0);
+            if is_major {
+                // Periodic diagonal golden foil shimmer sweep across Major Arcana face
+                let sweep = ((app.time * 0.22 + s as f32 * 0.31).fract() * 3.2) - 0.6;
+                if (0.0..=1.0).contains(&sweep) {
+                    let fx = sx - cw * 0.5 + sweep * cw;
+                    unsafe {
+                        ffi::BeginBlendMode(ffi::BlendMode::BLEND_ADDITIVE as i32);
+                        ffi::DrawLineEx(
+                            ffi::Vector2 { x: fx - 8.0, y: sy - ch * 0.5 },
+                            ffi::Vector2 { x: fx + 8.0, y: sy + ch * 0.5 },
+                            12.0,
+                            col_a(255, 242, 186, 0.24 * (sweep * std::f32::consts::PI).sin()),
+                        );
+                        ffi::EndBlendMode();
+                    }
+                }
+            }
         } else {
-            draw_text_center(a.font_zh, spread.1[s], sx, sy - 7.0, 14.0, 2.0, col(242, 214, 144, 145));
+            draw_text_center(a.font_zh_sm, spread.1[s], sx, sy - 7.0, 14.0, 2.0, col(242, 214, 144, 145));
         }
     }
 
-    // Spread caption below the painted gold star ornament (screen.css: top 382px)
-    draw_text_center(a.font_zh, spread.0, 320.0, 382.0, 13.5, 3.0, col(242, 218, 156, 220));
+    draw_text_center(a.font_zh_sm, spread.0, 320.0 + shx, 382.0 + shy, 14.0, 3.0, col(242, 218, 156, 220));
 
-    // Parabolic 3D-flip flight animation
+    // Parabolic 3D-flip flight animation with glowing golden aura
     if app.tarot_flight.active {
         let f = app.tarot_flight;
         let u = f.t.clamp(0.0, 1.0);
         let ease = 1.0 - (1.0 - u).powi(3);
         let x = f.start_x + (f.end_x - f.start_x) * ease;
-        let y = f.start_y + (f.end_y - f.start_y) * ease - (u * std::f32::consts::PI).sin() * 48.0;
+        let y = f.start_y + (f.end_y - f.start_y) * ease - (u * std::f32::consts::PI).sin() * 52.0;
         let flip_cos = (u * std::f32::consts::PI).cos();
         let w = (SLOT_W * flip_cos.abs()).max(4.0);
         let h = SLOT_H;
+        unsafe {
+            ffi::BeginBlendMode(ffi::BlendMode::BLEND_ADDITIVE as i32);
+            ffi::DrawCircleGradient(ffi::Vector2 { x, y }, 62.0, col_a(255, 214, 96, 0.45), col(255, 160, 20, 0));
+            ffi::EndBlendMode();
+        }
         if u < 0.5 {
             draw_tex_centered(a.tarot_back, x, y, w, h, 0.0, col(255, 255, 255, 255));
         } else {
             let card = &LUNA_DECK[f.card_idx];
             draw_luna_card_face(a, card.atlas_idx, x, y, w, h, f.reversed, 1.0);
         }
+    }
+
+    // ── FULL HEARTHSTONE GOLDEN VFX PASS (Additive Blend: God Rays, Shockwaves, Flashes, Slashes, Synthesis Beam, Embers!) ──
+    unsafe {
+        ffi::BeginBlendMode(ffi::BlendMode::BLEND_ADDITIVE as i32);
+
+        // 1. Rotating Volumetric Golden God Rays (Major Arcana Pack-Opening Reveal!)
+        for gr in &app.tarot_god_rays {
+            let u = (gr.life / gr.max_life).clamp(0.0, 1.0);
+            let env = ((u * 3.2).min(1.0) * std::f32::consts::FRAC_PI_2).sin() * (1.0 - u).powf(1.35);
+            let max_len = 165.0 + u * 85.0;
+            let base_rot = gr.rot + u * 0.55;
+            for r in 0..gr.rays {
+                let ang = base_rot + (r as f32 / gr.rays as f32) * std::f32::consts::TAU;
+                let half_w = if r % 2 == 0 { 0.085 } else { 0.045 };
+                let len = max_len * if r % 2 == 0 { 1.0 } else { 0.72 };
+                let p0 = ffi::Vector2 { x: gr.x, y: gr.y };
+                let p1 = ffi::Vector2 { x: gr.x + (ang - half_w).cos() * len, y: gr.y + (ang - half_w).sin() * len };
+                let p2 = ffi::Vector2 { x: gr.x + (ang + half_w).cos() * len, y: gr.y + (ang + half_w).sin() * len };
+                let ray_col = if gr.major { col_a(255, 224, 118, env * 0.34) } else { col_a(255, 204, 88, env * 0.26) };
+                ffi::DrawTriangle(p0, p2, p1, ray_col);
+            }
+        }
+
+        // 2. Expanding Golden Shockwave Rings
+        for rg in &app.tarot_rings {
+            let u = (rg.life / rg.max_life).clamp(0.0, 1.0);
+            let ease = 1.0 - (1.0 - u).powi(3);
+            let rad = rg.r + (rg.max_r - rg.r) * ease;
+            let a_r = (1.0 - u) * (1.0 - u) * 0.92;
+            let w = rg.width * (1.0 - u * 0.6);
+            let c = if rg.major { col_a(255, 240, 168, a_r) } else { col_a(255, 206, 86, a_r) };
+            ffi::DrawRing(ffi::Vector2 { x: rg.x, y: rg.y }, (rad - w).max(0.0), rad, 0.0, 360.0, 36, c);
+        }
+
+        // 3. Additive Radial Impact Flashes
+        for fl in &app.tarot_flashes {
+            let u = (fl.life / fl.max_life).clamp(0.0, 1.0);
+            let a_f = (1.0 - u) * (1.0 - u) * 0.85;
+            let rad = fl.r * (0.7 + u * 0.6);
+            ffi::DrawCircleGradient(ffi::Vector2 { x: fl.x, y: fl.y }, rad, col_a(255, 250, 218, a_f), col(255, 160, 24, 0));
+        }
+
+        // 4. Blinding 90deg Mid-Flip Vertical Light Slashes
+        for sl in &app.tarot_slashes {
+            let u = (sl.life / sl.max_life).clamp(0.0, 1.0);
+            let a_s = (u * std::f32::consts::PI).sin() * 0.95;
+            let hw = 4.5 * (1.0 - u * 0.4);
+            ffi::DrawRectangleGradientV(
+                (sl.x - hw) as i32,
+                (sl.y - sl.h * 0.5) as i32,
+                (hw * 2.0) as i32,
+                (sl.h * 0.5) as i32,
+                col(255, 220, 120, 0),
+                col_a(255, 252, 232, a_s),
+            );
+            ffi::DrawRectangleGradientV(
+                (sl.x - hw) as i32,
+                sl.y as i32,
+                (hw * 2.0) as i32,
+                (sl.h * 0.5) as i32,
+                col_a(255, 252, 232, a_s),
+                col(255, 220, 120, 0),
+            );
+        }
+
+        // 5. Golden Synthesis Arc Linking Slot 1 -> Slot 2 -> Slot 3 on 3rd Card Completion!
+        if app.tarot_beam_t > 0.01 {
+            let u = 1.0 - app.tarot_beam_t;
+            let a_b = (u * std::f32::consts::PI).sin() * 0.9;
+            let beam_col = col_a(255, 229, 148, a_b);
+            let glow_col = col_a(255, 168, 40, a_b * 0.45);
+            for seg_pair in [(222.0_f32, 271.0_f32, 320.0_f32), (320.0, 369.0, 418.0)] {
+                let (x0, cx_b, x2) = seg_pair;
+                let mut prev = ffi::Vector2 { x: x0, y: 286.0 };
+                for k in 1..=12 {
+                    let t = k as f32 / 12.0;
+                    let inv = 1.0 - t;
+                    let pt = ffi::Vector2 {
+                        x: inv * inv * x0 + 2.0 * inv * t * cx_b + t * t * x2,
+                        y: inv * inv * 286.0 + 2.0 * inv * t * 252.0 + t * t * 286.0,
+                    };
+                    ffi::DrawLineEx(prev, pt, 7.5, glow_col);
+                    ffi::DrawLineEx(prev, pt, 2.8, beam_col);
+                    prev = pt;
+                }
+            }
+        }
+
+        // 6. Rising Embers, 4-Point Stars, Kinetic Streaks & Soft Golden Wisps
+        for p in &app.tarot_particles {
+            let u = (p.life / p.max_life).clamp(0.0, 1.0);
+            let a_p = ((u * 4.0).min(1.0) * std::f32::consts::FRAC_PI_2).sin() * (1.0 - u);
+            let rgb = match p.col_idx {
+                0 => (255u8, 249u8, 216u8),
+                1 => (255, 206, 74),
+                2 => (255, 152, 34),
+                _ => (226, 184, 255),
+            };
+            let c = col_a(rgb.0, rgb.1, rgb.2, a_p);
+            match p.kind {
+                TarotParticleKind::Wisp => {
+                    let wr = p.size * (0.7 + u * 0.9);
+                    ffi::DrawCircleGradient(ffi::Vector2 { x: p.x, y: p.y }, wr, col_a(255, 224, 128, a_p * 0.42), col(255, 120, 20, 0));
+                }
+                TarotParticleKind::Star => {
+                    let r = p.size * 1.9;
+                    ffi::DrawLineEx(ffi::Vector2 { x: p.x - r, y: p.y }, ffi::Vector2 { x: p.x + r, y: p.y }, 1.4, c);
+                    ffi::DrawLineEx(ffi::Vector2 { x: p.x, y: p.y - r }, ffi::Vector2 { x: p.x, y: p.y + r }, 1.4, c);
+                    ffi::DrawCircle(p.x as i32, p.y as i32, p.size * 0.55, col_a(255, 255, 240, a_p));
+                }
+                TarotParticleKind::Streak => {
+                    ffi::DrawLineEx(
+                        ffi::Vector2 { x: p.x, y: p.y },
+                        ffi::Vector2 { x: p.x - p.vx * 0.045, y: p.y - p.vy * 0.045 },
+                        (p.size * 0.7).max(1.2),
+                        c,
+                    );
+                }
+                TarotParticleKind::Ember => {
+                    ffi::DrawCircleGradient(ffi::Vector2 { x: p.x, y: p.y }, p.size * 1.8, c, col(rgb.0, rgb.1, rgb.2, 0));
+                }
+            }
+        }
+
+        ffi::EndBlendMode();
     }
 
     // Floating Reading Diary Overlay (when 3 cards drawn and A pressed)
