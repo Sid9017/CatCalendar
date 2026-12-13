@@ -223,8 +223,9 @@ pub struct App {
     pub prop_switch_to: HomeProp,
     pub prop_switch_t: f32, // 0..1 4-phase cat prop-switch choreography
     pub prop_switch_batted: bool,
-    pub scroll_open_t: f32, // 0..1 blue/red scroll unroll
+    pub scroll_open_t: f32, // 0..1 blue/red scroll unroll (0..0.54 cat-pull, 0.54..1.0 parchment unroll)
     pub scroll_ink_t: f32,  // 0..1 constellation/pearblossom + UI reveal
+    pub scroll_closing: bool,
     pub crane_t: f32,       // 0..1 transition zoom
     pub crane_target: Option<Screen>,
 
@@ -361,6 +362,7 @@ impl App {
             prop_switch_batted: false,
             scroll_open_t: 0.0,
             scroll_ink_t: 0.0,
+            scroll_closing: false,
             crane_t: 0.0,
             crane_target: None,
 
@@ -1283,11 +1285,13 @@ impl App {
                     self.screen = Screen::BlueScroll;
                     self.scroll_open_t = 0.0;
                     self.scroll_ink_t = 0.0;
+                    self.scroll_closing = false;
                     sfx.play(Sfx::Card);
                 } else if ctrl.pressed(Button::R1) || ctrl.pressed(Button::R2) {
                     self.screen = Screen::RedScroll;
                     self.scroll_open_t = 0.0;
                     self.scroll_ink_t = 0.0;
+                    self.scroll_closing = false;
                     sfx.play(Sfx::Card);
                 } else if ctrl.pressed(Button::Left) || ctrl.pressed(Button::Right) {
                     let next = match self.home_prop {
@@ -1311,13 +1315,22 @@ impl App {
             }
 
             Screen::BlueScroll | Screen::RedScroll => {
-                self.scroll_open_t = (self.scroll_open_t + dt / 0.45).min(1.0);
-                if self.scroll_open_t >= 0.72 {
-                    self.scroll_ink_t = (self.scroll_ink_t + dt / 0.78).min(1.0);
-                }
-                if ctrl.pressed(Button::B) {
-                    self.screen = Screen::Home;
-                    sfx.play(Sfx::Card);
+                if self.scroll_closing {
+                    self.scroll_ink_t = (self.scroll_ink_t - dt / 0.18).max(0.0);
+                    self.scroll_open_t = (self.scroll_open_t - dt / 0.72).max(0.0);
+                    if self.scroll_open_t <= 0.0 {
+                        self.scroll_closing = false;
+                        self.screen = Screen::Home;
+                    }
+                } else {
+                    self.scroll_open_t = (self.scroll_open_t + dt / 1.18).min(1.0);
+                    if self.scroll_open_t >= 0.88 {
+                        self.scroll_ink_t = (self.scroll_ink_t + dt / 0.72).min(1.0);
+                    }
+                    if ctrl.pressed(Button::B) {
+                        self.scroll_closing = true;
+                        sfx.play(Sfx::Card);
+                    }
                 }
             }
 

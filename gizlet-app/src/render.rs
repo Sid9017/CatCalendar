@@ -43,6 +43,8 @@ pub struct Assets {
     pub anim_div_fetch: Option<CatAnimClip>,
     pub anim_tarot_toss: Option<CatAnimClip>,
     pub anim_tarot_fetch: Option<CatAnimClip>,
+    pub anim_pull_blue: Option<CatAnimClip>,
+    pub anim_pull_red: Option<CatAnimClip>,
     pub anim_player: CatAnimPlayer,
     // Scrolls
     pub scroll_blue_plain: ffi::Texture2D,
@@ -397,6 +399,8 @@ impl Assets {
             anim_div_fetch: CatAnimClip::load(&root.join("anims/prop-divination-fetch.catanim")),
             anim_tarot_toss: CatAnimClip::load(&root.join("anims/prop-tarot-toss.catanim")),
             anim_tarot_fetch: CatAnimClip::load(&root.join("anims/prop-tarot-fetch.catanim")),
+            anim_pull_blue: CatAnimClip::load(&root.join("anims/scroll-blue-catpull.catanim")),
+            anim_pull_red: CatAnimClip::load(&root.join("anims/scroll-red-catpull.catanim")),
             anim_player: CatAnimPlayer::new(),
             scroll_blue_plain: load_tex(root, "images/scroll-blue-plain.jpg"),
             scroll_blue_art: load_tex(root, "images/scroll-blue-constellations.jpg"),
@@ -1081,13 +1085,47 @@ fn draw_home(app: &App, a: &Assets) {
     }
 }
 
+fn draw_scroll_catpull_bg(app: &App, a: &Assets, is_red: bool, open: f32) -> f32 {
+    const PULL_SPLIT: f32 = 0.54;
+    let clip_opt = if is_red {
+        a.anim_pull_red.as_ref().map(|c| (5u8, c))
+    } else {
+        a.anim_pull_blue.as_ref().map(|c| (4u8, c))
+    };
+    if let Some((cid, clip)) = clip_opt {
+        let p = (open / PULL_SPLIT).clamp(0.0, 0.9999);
+        let f_idx = (p * clip.frames.len() as f32) as usize;
+        a.anim_player.draw(cid, clip, f_idx, VW, VH);
+        // Composite the active table prop seamlessly onto the clean teal tablecloth!
+        const R_PROP: [f32; 4] = [436.0, 590.0, 716.0, 824.0];
+        let prop_tex = match app.home_prop {
+            HomeProp::Divination => a.prop_compass,
+            HomeProp::Tarot => a.prop_tarot,
+        };
+        draw_rig_part(prop_tex, R_PROP, [576.0, 707.0], 0.0, 0.0, 0.0, col(255, 255, 255, 255));
+        smoothstep(PULL_SPLIT * 0.88, 1.0, open)
+    } else {
+        draw_tex_fit(a.bg_paper, 0.0, 0.0, VW, VH, col(255, 255, 255, 255));
+        open
+    }
+}
+
 fn draw_blue_scroll(app: &App, a: &Assets) {
     let open = app.scroll_open_t;
     let ink = app.scroll_ink_t;
-    draw_tex_fit(a.bg_paper, 0.0, 0.0, VW, VH, col(255, 255, 255, 255));
+    let unroll = if open < 0.999 {
+        draw_scroll_catpull_bg(app, a, false, open)
+    } else {
+        1.0
+    };
+    if unroll <= 0.002 {
+        return;
+    }
     let (sw, sh) = screen_dims();
+    let sc = (sw / VW).min(sh / VH);
+    let oy = (sh - VH * sc) * 0.5;
     unsafe {
-        ffi::BeginScissorMode(0, 0, sw as i32, (sh * open) as i32);
+        ffi::BeginScissorMode(0, 0, sw as i32, (oy + VH * sc * unroll) as i32);
     }
     draw_tex_fit(a.scroll_blue_plain, 0.0, 0.0, VW, VH, col(255, 255, 255, 255));
     draw_tex_fit(a.scroll_blue_art, 0.0, 0.0, VW, VH, col_a(255, 255, 255, ink));
@@ -1286,10 +1324,19 @@ fn draw_blue_scroll(app: &App, a: &Assets) {
 fn draw_red_scroll(app: &App, a: &Assets) {
     let open = app.scroll_open_t;
     let ink = app.scroll_ink_t;
-    draw_tex_fit(a.bg_paper, 0.0, 0.0, VW, VH, col(255, 255, 255, 255));
+    let unroll = if open < 0.999 {
+        draw_scroll_catpull_bg(app, a, true, open)
+    } else {
+        1.0
+    };
+    if unroll <= 0.002 {
+        return;
+    }
     let (sw, sh) = screen_dims();
+    let sc = (sw / VW).min(sh / VH);
+    let oy = (sh - VH * sc) * 0.5;
     unsafe {
-        ffi::BeginScissorMode(0, 0, sw as i32, (sh * open) as i32);
+        ffi::BeginScissorMode(0, 0, sw as i32, (oy + VH * sc * unroll) as i32);
     }
     draw_tex_fit(a.scroll_red_plain, 0.0, 0.0, VW, VH, col(255, 255, 255, 255));
     draw_tex_fit(a.scroll_red_art, 0.0, 0.0, VW, VH, col_a(255, 255, 255, ink));

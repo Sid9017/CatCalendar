@@ -338,8 +338,8 @@ def build_fetch_frames(name, toss_map, fetch_map, shared_pivot, hd_end):
         place_w = [1.0, 1.0, 0.9, 1.0]
         present_frame = f[6]
     else:
-        rise_seq = [shared_pivot, f[1], f[2], f[3], f[5], f[6]]
-        rise_w = [0.9, 1.0, 1.2, 0.95, 0.9]
+        rise_seq = [shared_pivot, f[1], f[2], f[4], f[5], f[6]]
+        rise_w = [0.9, 1.0, 1.15, 0.95, 0.9]
         place_seq = [f[6], f[8], f[9], f[10], hd_end]
         place_w = [1.0, 1.0, 0.9, 1.0]
         present_frame = f[6]

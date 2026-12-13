@@ -209,6 +209,8 @@ def main() -> int:
             "prop-divination-fetch.catanim",
             "prop-tarot-toss.catanim",
             "prop-tarot-fetch.catanim",
+            "scroll-blue-catpull.catanim",
+            "scroll-red-catpull.catanim",
         ):
             src_clip = Path(args.anims_dir) / name
             if src_clip.is_file():
