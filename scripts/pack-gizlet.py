@@ -73,7 +73,9 @@ def parse_gizlet_toml(text: str) -> dict:
 
 
 ASSET_COPY_MAP: list[tuple[str, str]] = [
-    # 2.5D Home Rig
+    # 2.5D Home Rig + Welcome Splash
+    ("ui/media/rig/bg-paper-pure.jpg", "images/rig/bg-paper-pure.jpg"),
+    ("scripts/AppIcon.png", "images/app-icon.png"),
     ("ui/media/rig/bg-paper.jpg", "images/rig/bg-paper.jpg"),
     ("ui/media/rig/table-front.png", "images/rig/table-front.png"),
     ("ui/media/rig/tassel-blue.png", "images/rig/tassel-blue.png"),

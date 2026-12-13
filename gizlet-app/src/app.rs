@@ -216,6 +216,7 @@ impl SolarDrum {
 
 pub struct App {
     pub time: f32,
+    pub splash_t: f32, // 0..2.25 welcome splash (watercolor paper + app icon -> fade out icon -> fade in Home)
     pub screen: Screen,
     pub home_prop: HomeProp,
     pub prop_switch_active: bool,
@@ -357,6 +358,7 @@ impl App {
         let bazi_cached = compute_bazi(1997, 7, 1, 0, true);
         let mut app = Self {
             time: 0.0,
+            splash_t: 0.0,
             screen: Screen::Home,
             home_prop: HomeProp::Divination,
             prop_switch_active: false,
@@ -1283,6 +1285,21 @@ impl App {
 
         match self.screen {
             Screen::Home => {
+                // Welcome splash choreography: pure watercolor paper + App Icon -> fade out icon -> fade in Home
+                if self.splash_t < 2.25 {
+                    let prev_s = self.splash_t;
+                    self.splash_t = (self.splash_t + dt).min(2.25);
+                    if prev_s < 0.28 && self.splash_t >= 0.28 {
+                        // Soft welcoming distant wind-chime on app open
+                        sfx.play_ambient(0, 1.0, 0.16);
+                    }
+                    if ctrl.pressed(Button::A) && self.splash_t < 1.35 {
+                        self.splash_t = 1.35;
+                    }
+                    if self.splash_t < 2.05 {
+                        return;
+                    }
+                }
                 if self.prop_switch_active {
                     // Full 48fps toss (1.104s) + fetch (1.438s) = 2.54s crisp hand-drawn cat animation
                     self.prop_switch_t += dt / 2.25;

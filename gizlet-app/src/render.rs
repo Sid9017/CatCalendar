@@ -24,7 +24,9 @@ pub struct Assets {
     pub font_zh_sm: ffi::Font,
     pub font_zh_hero: ffi::Font,
     pub font_en: ffi::Font,
-    // Home 2.5D rig
+    // Home 2.5D rig + Welcome Splash
+    pub bg_paper_pure: ffi::Texture2D,
+    pub app_icon: ffi::Texture2D,
     pub bg_paper: ffi::Texture2D,
     pub table_front: ffi::Texture2D,
     pub tassel_blue: ffi::Texture2D,
@@ -388,6 +390,8 @@ impl Assets {
             font_zh_sm,
             font_zh_hero,
             font_en,
+            bg_paper_pure: load_tex(root, "images/rig/bg-paper-pure.jpg"),
+            app_icon: load_tex(root, "images/app-icon.png"),
             bg_paper: load_tex(root, "images/rig/bg-paper.jpg"),
             table_front: load_tex(root, "images/rig/table-front.png"),
             tassel_blue: load_tex(root, "images/rig/tassel-blue.png"),
@@ -1029,59 +1033,79 @@ fn draw_home(app: &App, a: &Assets) {
         }
     }
 
-    // 1. Background paper with hanging scrolls & teal tablecloth
-    draw_tex_fit(a.bg_paper, 0.0, 0.0, VW, VH, col(255, 255, 255, 255));
+    // Welcome Splash crossfade: pure Home watercolor paper stays rock-solid while icon fades out & Home fades in!
+    let splash_active = app.splash_t < 2.24;
+    let home_a = if splash_active { smoothstep(1.40, 2.22, app.splash_t) } else { 1.0 };
+    if splash_active {
+        draw_tex_fit(a.bg_paper_pure, 0.0, 0.0, VW, VH, col(255, 255, 255, 255));
+    }
+    if home_a > 0.005 {
+        // 1. Background paper with hanging scrolls & teal tablecloth
+        draw_tex_fit(a.bg_paper, 0.0, 0.0, VW, VH, col_a(255, 255, 255, home_a));
 
-    // 2. Twin pendulum scroll tassels
-    draw_rig_part(a.tassel_blue, R_TASSEL_BLUE, [287.0, 122.0], 0.0, 0.0, sway_l, col(255, 255, 255, 255));
-    draw_rig_part(a.tassel_red,  R_TASSEL_RED,  [864.0, 122.0], 0.0, 0.0, sway_r, col(255, 255, 255, 255));
+        // 2. Twin pendulum scroll tassels
+        draw_rig_part(a.tassel_blue, R_TASSEL_BLUE, [287.0, 122.0], 0.0, 0.0, sway_l, col_a(255, 255, 255, home_a));
+        draw_rig_part(a.tassel_red,  R_TASSEL_RED,  [864.0, 122.0], 0.0, 0.0, sway_r, col_a(255, 255, 255, home_a));
 
-    // 3. Cat body + ears + head + expressions (clipped strictly to table rim y <= 413px while ducking/rising!)
-    let (sw, sh) = screen_dims();
-    let sc = (sw / VW).min(sh / VH);
-    let oy = (sh - VH * sc) * 0.5;
-    if clip_to_table {
-        unsafe {
-            ffi::BeginScissorMode(0, 0, sw as i32, (oy + 413.0 * sc) as i32);
+        // 3. Cat body + ears + head + expressions (clipped strictly to table rim y <= 413px while ducking/rising!)
+        let (sw, sh) = screen_dims();
+        let sc = (sw / VW).min(sh / VH);
+        let oy = (sh - VH * sc) * 0.5;
+        if clip_to_table {
+            unsafe {
+                ffi::BeginScissorMode(0, 0, sw as i32, (oy + 413.0 * sc) as i32);
+            }
+        }
+        let torso_tex = if both_open && a.cat_torso_both_open.id != 0 { a.cat_torso_both_open } else { a.cat_torso };
+        draw_rig_part(torso_tex, R_TORSO, [576.0, 686.0], head_tx * 0.4, cat_duck_y + breath * 0.85, 0.0, col_a(255, 255, 255, home_a));
+        if rest_alpha > 0.01 {
+            draw_rig_part(a.cat_paw_left, R_PAW_LEFT, [436.0, 738.0], 0.0, cat_duck_y + breath * 0.45, 0.0, col_a(255, 255, 255, rest_alpha * home_a));
+        }
+        draw_rig_part(a.cat_ear_left,  R_EAR_LEFT,  [442.0, 354.0], head_tx, head_ty, ear_l_rot, col_a(255, 255, 255, home_a));
+        draw_rig_part(a.cat_ear_right, R_EAR_RIGHT, [712.0, 350.0], head_tx, head_ty, ear_r_rot, col_a(255, 255, 255, home_a));
+        draw_rig_part(a.cat_head, R_HEAD, [576.0, 480.0], head_tx, head_ty, head_rot, col_a(255, 255, 255, home_a));
+        // Seamless feathered eye expressions (mischievous squint on swipe, happy ^_^ smile on fetch & idle blink!)
+        if squint_alpha > 0.01 {
+            draw_expr_eyes(a.expr_eyes, 0, head_tx, head_ty, head_rot, squint_alpha * home_a);
+        }
+        if smile_alpha > 0.01 {
+            draw_expr_eyes(a.expr_eyes, 1, head_tx, head_ty, head_rot, smile_alpha * home_a);
+        }
+        if clip_to_table && prop_behind_table && prop_alpha > 0.01 {
+            draw_rig_part_xform(prop_tex, R_PROP, [576.0, 707.0], prop_tx, prop_ty, prop_sx, prop_sy, prop_rot, false, col_a(255, 255, 255, prop_alpha * home_a));
+        }
+        if clip_to_table {
+            unsafe { ffi::EndScissorMode(); }
+            // Crisp foreground teal tablecloth rim right across the clip seam!
+            draw_rig_part(a.table_front, R_TABLE_FRONT, [576.0, 802.0], 0.0, 0.0, 0.0, col_a(255, 255, 255, home_a));
+        }
+
+        // 4. Prop (once clear above table rim) + shoulder-anchored raised paws
+        if !prop_behind_table && prop_alpha > 0.01 {
+            draw_rig_part_xform(prop_tex, R_PROP, [576.0, 707.0], prop_tx, prop_ty, prop_sx, prop_sy, prop_rot, false, col_a(255, 255, 255, prop_alpha * home_a));
+        }
+        if raised_l_alpha > 0.01 {
+            draw_rig_part_xform(a.cat_paw_raised, R_PAW_RAISED, [362.0, 742.0], paw_l_dx, paw_l_dy, 1.0, 1.0, paw_l_rot, false, col_a(255, 255, 255, raised_l_alpha * home_a));
+        }
+        if raised_r_alpha > 0.01 {
+            draw_rig_part_xform(a.cat_paw_raised, R_PAW_RAISED_R, [790.0, 742.0], paw_r_dx, paw_r_dy, 1.0, 1.0, paw_r_rot, true, col_a(255, 255, 255, raised_r_alpha * home_a));
         }
     }
-    let torso_tex = if both_open && a.cat_torso_both_open.id != 0 { a.cat_torso_both_open } else { a.cat_torso };
-    draw_rig_part(torso_tex, R_TORSO, [576.0, 686.0], head_tx * 0.4, cat_duck_y + breath * 0.85, 0.0, col(255, 255, 255, 255));
-    if rest_alpha > 0.01 {
-        draw_rig_part(a.cat_paw_left, R_PAW_LEFT, [436.0, 738.0], 0.0, cat_duck_y + breath * 0.45, 0.0, col_a(255, 255, 255, rest_alpha));
-    }
-    draw_rig_part(a.cat_ear_left,  R_EAR_LEFT,  [442.0, 354.0], head_tx, head_ty, ear_l_rot, col(255, 255, 255, 255));
-    draw_rig_part(a.cat_ear_right, R_EAR_RIGHT, [712.0, 350.0], head_tx, head_ty, ear_r_rot, col(255, 255, 255, 255));
-    draw_rig_part(a.cat_head, R_HEAD, [576.0, 480.0], head_tx, head_ty, head_rot, col(255, 255, 255, 255));
-    // Seamless feathered eye expressions (mischievous squint on swipe, happy ^_^ smile on fetch & idle blink!)
-    if squint_alpha > 0.01 {
-        draw_expr_eyes(a.expr_eyes, 0, head_tx, head_ty, head_rot, squint_alpha);
-    }
-    if smile_alpha > 0.01 {
-        draw_expr_eyes(a.expr_eyes, 1, head_tx, head_ty, head_rot, smile_alpha);
-    }
-    if clip_to_table && prop_behind_table && prop_alpha > 0.01 {
-        draw_rig_part_xform(prop_tex, R_PROP, [576.0, 707.0], prop_tx, prop_ty, prop_sx, prop_sy, prop_rot, false, col_a(255, 255, 255, prop_alpha));
-    }
-    if clip_to_table {
-        unsafe { ffi::EndScissorMode(); }
-        // Crisp foreground teal tablecloth rim right across the clip seam!
-        draw_rig_part(a.table_front, R_TABLE_FRONT, [576.0, 802.0], 0.0, 0.0, 0.0, col(255, 255, 255, 255));
-    }
 
-    // 4. Prop (once clear above table rim) + shoulder-anchored raised paws
-    if !prop_behind_table && prop_alpha > 0.01 {
-        draw_rig_part_xform(prop_tex, R_PROP, [576.0, 707.0], prop_tx, prop_ty, prop_sx, prop_sy, prop_rot, false, col_a(255, 255, 255, prop_alpha));
-    }
-    if raised_l_alpha > 0.01 {
-        draw_rig_part_xform(a.cat_paw_raised, R_PAW_RAISED, [362.0, 742.0], paw_l_dx, paw_l_dy, 1.0, 1.0, paw_l_rot, false, col_a(255, 255, 255, raised_l_alpha));
-    }
-    if raised_r_alpha > 0.01 {
-        draw_rig_part_xform(a.cat_paw_raised, R_PAW_RAISED_R, [790.0, 742.0], paw_r_dx, paw_r_dy, 1.0, 1.0, paw_r_rot, true, col_a(255, 255, 255, raised_r_alpha));
+    // Centered App Icon fading in & gently fading out before Home settles in
+    if splash_active {
+        let icon_in = smoothstep(0.06, 0.46, app.splash_t);
+        let icon_out = 1.0 - smoothstep(1.22, 1.72, app.splash_t);
+        let icon_a = icon_in * icon_out;
+        if icon_a > 0.005 {
+            let sc_icon = 0.96 + 0.04 * icon_in + 0.03 * (1.0 - icon_out);
+            let sz = 198.0 * sc_icon;
+            draw_tex_centered(a.app_icon, 320.0, 240.0, sz, sz, 0.0, col_a(255, 255, 255, icon_a));
+        }
     }
 
     // Bottom-right element-style fading R36S actionable button HUD
-    let ha = app.hud_hint_alpha;
+    let ha = app.hud_hint_alpha * smoothstep(1.95, 2.25, app.splash_t);
     if ha > 0.02 {
         let cy_h = 460.0;
         let mut rx = 622.0;
