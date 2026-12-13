@@ -286,6 +286,7 @@ pub struct App {
     pub tarot_beam_t: f32,
     pub tarot_shake_amp: f32,
     pub tarot_slot_slam: [f32; 3],
+    pub tarot_flight_trail: Vec<(f32, f32)>,
 
     // Element-style pure-fade bottom-right R36S actionable button HUD
     pub hud_hint_alpha: f32,
@@ -418,6 +419,7 @@ impl App {
             tarot_beam_t: 0.0,
             tarot_shake_amp: 0.0,
             tarot_slot_slam: [0.0; 3],
+            tarot_flight_trail: Vec::with_capacity(20),
             hud_hint_alpha: 0.0,
             hud_hint_linger: 4.5,
             hud_a_down: false,
@@ -864,8 +866,10 @@ impl App {
             reversed,
             slashed: false,
         };
+        self.tarot_flight_trail.clear();
+        self.tarot_flight_trail.push((start_x, start_y));
         // Launch burst from lifted fan card
-        self.emit_tarot_prop_burst(start_x, start_y, 16);
+        self.emit_tarot_prop_burst(start_x, start_y, 20);
         // Move cursor to next unused card
         for step in 1..=8 {
             let cand = (fan_idx + step) % 8;
@@ -980,37 +984,47 @@ impl App {
     }
 
     fn emit_tarot_slam_vfx(&mut self, cx: f32, cy: f32, is_major: bool) {
-        self.tarot_shake_amp = if is_major { 4.8 } else { 2.8 };
+        self.tarot_shake_amp = if is_major { 5.4 } else { 3.0 };
         self.tarot_flashes.push(TarotFlash {
             x: cx,
             y: cy,
-            r: if is_major { 96.0 } else { 68.0 },
+            r: if is_major { 112.0 } else { 76.0 },
             life: 0.0,
-            max_life: if is_major { 0.48 } else { 0.34 },
+            max_life: if is_major { 0.52 } else { 0.36 },
+        });
+        // Double concentric Hearthstone shockwave rings!
+        self.tarot_rings.push(TarotRing {
+            x: cx,
+            y: cy,
+            r: 14.0,
+            max_r: if is_major { 138.0 } else { 94.0 },
+            width: if is_major { 4.6 } else { 3.0 },
+            life: 0.0,
+            max_life: if is_major { 0.72 } else { 0.52 },
+            major: is_major,
         });
         self.tarot_rings.push(TarotRing {
             x: cx,
             y: cy,
-            r: 16.0,
-            max_r: if is_major { 126.0 } else { 88.0 },
-            width: if is_major { 4.2 } else { 2.8 },
+            r: 8.0,
+            max_r: if is_major { 92.0 } else { 64.0 },
+            width: 2.2,
             life: 0.0,
-            max_life: if is_major { 0.68 } else { 0.50 },
+            max_life: 0.44,
+            major: true,
+        });
+        // Volumetric rotating god rays (brighter & wider on Major Arcana Legendary reveals!)
+        let rot = self.rand_f32() * 6.28;
+        self.tarot_god_rays.push(TarotGodRay {
+            x: cx,
+            y: cy,
+            rot,
+            rays: if is_major { 12 } else { 8 },
+            life: 0.0,
+            max_life: if is_major { 1.35 } else { 0.75 },
             major: is_major,
         });
-        if is_major {
-            let rot = self.rand_f32() * 6.28;
-            self.tarot_god_rays.push(TarotGodRay {
-                x: cx,
-                y: cy,
-                rot,
-                rays: 10,
-                life: 0.0,
-                max_life: 1.15,
-                major: true,
-            });
-        }
-        self.emit_tarot_prop_burst(cx, cy, if is_major { 34 } else { 20 });
+        self.emit_tarot_prop_burst(cx, cy, if is_major { 42 } else { 24 });
     }
 
     fn update_tarot_vfx(&mut self, dt: f32) {
@@ -1147,12 +1161,13 @@ impl App {
         match self.screen {
             Screen::Home => {
                 if self.prop_switch_active {
-                    self.prop_switch_t += dt / 1.68;
-                    if !self.prop_switch_batted && self.prop_switch_t >= 0.11 {
+                    // Full 48fps toss (1.104s) + fetch (1.438s) = 2.54s crisp hand-drawn cat animation
+                    self.prop_switch_t += dt / 2.25;
+                    if !self.prop_switch_batted && self.prop_switch_t >= 0.14 {
                         self.prop_switch_batted = true;
                         sfx.play(Sfx::Card);
                     }
-                    if self.prop_switch_t >= 0.50 {
+                    if self.prop_switch_t >= 0.4344 {
                         self.home_prop = self.prop_switch_to;
                     }
                     if self.prop_switch_t >= 1.0 {
@@ -1713,27 +1728,41 @@ impl App {
                 self.tarot_diary_t += (td - self.tarot_diary_t).clamp(-dt / 0.32, dt / 0.32);
 
                 if self.tarot_flight.active {
-                    self.tarot_flight.t += dt / 0.56;
+                    self.tarot_flight.t += dt / 0.58;
                     let u = self.tarot_flight.t.clamp(0.0, 1.0);
                     let ease = 1.0 - (1.0 - u).powi(3);
                     let fx = self.tarot_flight.start_x + (self.tarot_flight.end_x - self.tarot_flight.start_x) * ease;
-                    let fy = self.tarot_flight.start_y + (self.tarot_flight.end_y - self.tarot_flight.start_y) * ease - (u * std::f32::consts::PI).sin() * 52.0;
-                    // Continuous parabolic golden comet trail during flight!
-                    self.emit_tarot_edge_embers(fx, fy, 26.0, 44.0, 2, 1.15);
-                    // Blinding 90deg mid-flip vertical golden light slash!
+                    let fy = self.tarot_flight.start_y + (self.tarot_flight.end_y - self.tarot_flight.start_y) * ease - (u * std::f32::consts::PI).sin() * 54.0;
+                    // Record smooth 16-point tapered golden comet ribbon trail!
+                    self.tarot_flight_trail.push((fx, fy));
+                    if self.tarot_flight_trail.len() > 16 {
+                        self.tarot_flight_trail.remove(0);
+                    }
+                    // Continuous shedding sparks & golden embers along parabolic flight path!
+                    self.emit_tarot_edge_embers(fx, fy, 26.0, 44.0, 3, 1.25);
+                    // Exact 90deg mid-air flip burst: blinding anamorphic sunburst + shockwave + sparks!
                     if !self.tarot_flight.slashed && u >= 0.48 {
                         self.tarot_flight.slashed = true;
                         self.tarot_slashes.push(TarotSlash {
                             x: fx,
                             y: fy,
-                            h: 158.0,
+                            h: 176.0,
                             life: 0.0,
-                            max_life: 0.24,
+                            max_life: 0.28,
                         });
+                        self.tarot_flashes.push(TarotFlash {
+                            x: fx,
+                            y: fy,
+                            r: 86.0,
+                            life: 0.0,
+                            max_life: 0.28,
+                        });
+                        self.emit_tarot_prop_burst(fx, fy, 18);
                     }
                     if self.tarot_flight.t >= 1.0 {
                         let f = self.tarot_flight;
                         self.tarot_flight.active = false;
+                        self.tarot_flight_trail.clear();
                         self.tarot_drawn.push(DrawnTarot {
                             card_idx: f.card_idx,
                             reversed: f.reversed,

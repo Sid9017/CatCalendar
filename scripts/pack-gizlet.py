@@ -133,6 +133,7 @@ def main() -> int:
     ap.add_argument("--binary", required=True, help="Path to compiled aarch64 cat-calendar ELF")
     ap.add_argument("--font-zh", required=True, help="Path to Huiwen-mincho TTF (subset or full)")
     ap.add_argument("--lucky-cat", default="", help="Optional path to 6-frame lucky-cat-sheet.png")
+    ap.add_argument("--anims-dir", default="", help="Optional directory containing pre-packed 48fps *.catanim clips")
     ap.add_argument("--target", default="aarch64-unknown-linux-gnu")
     ap.add_argument("--out-dir", required=True, help="Output directory for staging + .gzl")
     args = ap.parse_args()
@@ -197,6 +198,20 @@ def main() -> int:
             ],
             check=True,
         )
+
+    # Copy 48fps HD Home prop-switch .catanim frame packs (full native 1152x864 parity with idle!)
+    anims_dst = assets_dir / "anims"
+    anims_dst.mkdir(parents=True, exist_ok=True)
+    if args.anims_dir and Path(args.anims_dir).is_dir():
+        for name in (
+            "prop-divination-toss.catanim",
+            "prop-divination-fetch.catanim",
+            "prop-tarot-toss.catanim",
+            "prop-tarot-fetch.catanim",
+        ):
+            src_clip = Path(args.anims_dir) / name
+            if src_clip.is_file():
+                shutil.copyfile(src_clip, anims_dst / name)
 
     # 3. Icon (256x256 PNG for launcher shelf)
     icon_dst = app_dir / manifest["icon"]

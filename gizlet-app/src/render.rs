@@ -1,6 +1,7 @@
 //! 60fps raylib renderer for all 5 Cat Calendar (喵曆) scenes, adaptive to any screen size.
 
 use crate::app::{App, HomeProp, LiuyaoSub, Screen, TarotParticleKind, SIX_REL, SIX_SPIRITS, YAO_POS};
+use crate::catanim::{CatAnimClip, CatAnimPlayer};
 use crate::divination_data::{LUNA_DECK, SHENGBEI_OUTCOMES, TAROT_SPREADS};
 use crate::lunar::{
     almanac_for_solar, cn_num, current_local_datetime, days_in_solar_month, hidden_gods_str,
@@ -34,6 +35,12 @@ pub struct Assets {
     pub expr_eyes: ffi::Texture2D,
     pub prop_compass: ffi::Texture2D,
     pub prop_tarot: ffi::Texture2D,
+    // Streaming 48fps HD hand-drawn cat prop-switch clips (1 reusable GPU texture, zero resolution drop!)
+    pub anim_div_toss: Option<CatAnimClip>,
+    pub anim_div_fetch: Option<CatAnimClip>,
+    pub anim_tarot_toss: Option<CatAnimClip>,
+    pub anim_tarot_fetch: Option<CatAnimClip>,
+    pub anim_player: CatAnimPlayer,
     // Scrolls
     pub scroll_blue_plain: ffi::Texture2D,
     pub scroll_blue_art: ffi::Texture2D,
@@ -382,6 +389,11 @@ impl Assets {
             expr_eyes: load_expr_eyes_feathered(root, "images/rig/expr-eyes.jpg"),
             prop_compass: load_tex(root, "images/rig/prop-compass.png"),
             prop_tarot: load_tex(root, "images/rig/prop-tarot.png"),
+            anim_div_toss: CatAnimClip::load(&root.join("anims/prop-divination-toss.catanim")),
+            anim_div_fetch: CatAnimClip::load(&root.join("anims/prop-divination-fetch.catanim")),
+            anim_tarot_toss: CatAnimClip::load(&root.join("anims/prop-tarot-toss.catanim")),
+            anim_tarot_fetch: CatAnimClip::load(&root.join("anims/prop-tarot-fetch.catanim")),
+            anim_player: CatAnimPlayer::new(),
             scroll_blue_plain: load_tex(root, "images/scroll-blue-plain.jpg"),
             scroll_blue_art: load_tex(root, "images/scroll-blue-constellations.jpg"),
             paw_today_stamp: load_tex(root, "images/paw-today-stamp.png"),
@@ -781,7 +793,42 @@ fn draw_expr_eyes(
 }
 
 fn draw_home(app: &App, a: &Assets) {
-    // 100% NATIVE 1152x864 HD Rig Prop-Switch Choreography (Paper+Brush+Turtle Shell <-> LUNA Tarot)
+    // When full-resolution 48fps hand-drawn Nano Banana `.catanim` clips are present, play them seamlessly!
+    // Part 1 (0.00..0.44): toss clip (53f @ 48fps -> cat swipes old prop off & ducks whole head under desk)
+    // Part 2 (0.44..1.00): fetch clip (69f @ 48fps -> cat rises with ^_^ smile holding new prop & places it on desk)
+    if app.prop_switch_active {
+        let u = app.prop_switch_t.clamp(0.0, 1.0);
+        const SPLIT: f32 = 53.0 / 122.0; // Exact 53f toss + 69f fetch parity (~54.2 fps!)
+        let clip_opt = if u < SPLIT {
+            let p = (u / SPLIT).clamp(0.0, 0.9999);
+            match app.prop_switch_from {
+                HomeProp::Divination => a.anim_div_toss.as_ref().map(|c| (0u8, c, p)),
+                HomeProp::Tarot => a.anim_tarot_toss.as_ref().map(|c| (2u8, c, p)),
+            }
+        } else {
+            let p = ((u - SPLIT) / (1.0 - SPLIT)).clamp(0.0, 0.9999);
+            match app.prop_switch_to {
+                HomeProp::Divination => a.anim_div_fetch.as_ref().map(|c| (1u8, c, p)),
+                HomeProp::Tarot => a.anim_tarot_fetch.as_ref().map(|c| (3u8, c, p)),
+            }
+        };
+        if let Some((cid, clip, p)) = clip_opt {
+            let f_idx = (p * clip.frames.len() as f32) as usize;
+            a.anim_player.draw(cid, clip, f_idx, VW, VH);
+            let ha = app.hud_hint_alpha;
+            if ha > 0.02 {
+                let cy_h = 460.0;
+                let mut rx = 622.0;
+                rx = draw_hud_item_face(a, rx, cy_h, "A", "進入", ha, app.hud_a_down, true);
+                rx = draw_hud_item_shoulder(a, rx, cy_h, "R1", "黃曆", ha, app.hud_r1_down, true);
+                rx = draw_hud_item_shoulder(a, rx, cy_h, "L1", "公曆", ha, app.hud_l1_down, true);
+                let _ = draw_hud_item_dpad(a, rx, cy_h, "換法器", ha, app.hud_dpad_dir, true);
+            }
+            return;
+        }
+    }
+
+    // 100% NATIVE 1152x864 HD Rig (idle breathing + natural blink; fallback if .catanim absent)
     // Exact rects & anatomical pivots from ui/cat-rig-25d.js & ui/media/rig/rig-manifest.json
     const S: f32 = 1.0 / 1.8;
     const R_TASSEL_BLUE: [f32; 4] = [264.0, 120.0, 312.0, 220.0];
@@ -2349,42 +2396,97 @@ fn draw_tarot(app: &App, a: &Assets) {
             } else { 0.0 }
         } else { 0.0 };
         let x = fx + part_x + shx;
-        let y = (if lifted { fy - 28.0 } else { fy }) + shy;
+        let levitate = if lifted { (app.time * 2.6).sin() * 2.8 } else { 0.0 };
+        let y = (if lifted { fy - 28.0 + levitate } else { fy }) + shy;
         let rot = if lifted { 0.0 } else { frot };
         let cw = if lifted { 58.0 * 1.24 } else { 58.0 };
         let ch = if lifted { 112.0 * 1.24 } else { 112.0 };
         if lifted {
-            // TRUE Hearthstone Volumetric Gaussian Golden Aura (pre-baked multi-sigma SDF bloom, ZERO hard neon rectangle!)
-            let breath_wave = 0.5 + 0.5 * (app.time * 4.33).sin();
-            let aura_a = 0.88 + 0.12 * breath_wave;
-            let aura_sc = 1.0 + 0.045 * breath_wave;
-            // Grounded deep shadow behind lifted card for true floating elevation
-            draw_tex_centered(a.tarot_back, x, y + 14.0, cw * 1.02, ch * 1.02, 0.0, col(3, 9, 13, 150));
+            // REAL HEARTHSTONE TURBULENT PLASMA-FLAME GOLDEN AURA:
+            // 1. Soft elevated drop shadow
+            draw_tex_centered(a.tarot_back, x, y + 16.0, cw * 1.03, ch * 1.03, 0.0, col(3, 9, 13, 165));
+            let t_now = app.time;
+            let breath_wave = 0.5 + 0.5 * (t_now * 3.8).sin();
+            let aura_sc = 1.0 + 0.04 * breath_wave;
             unsafe {
                 ffi::BeginBlendMode(ffi::BlendMode::BLEND_ADDITIVE as i32);
+                // 2. Soft volumetric golden base halo (multi-sigma Gaussian SDF)
                 draw_tex_centered(
                     a.tarot_aura_tex,
                     x,
                     y,
-                    180.0 * aura_sc,
-                    260.0 * aura_sc,
+                    182.0 * aura_sc,
+                    262.0 * aura_sc,
                     0.0,
-                    col_a(255, 255, 255, aura_a),
+                    col_a(255, 212, 92, 0.68 + 0.14 * breath_wave),
                 );
+                // 3. 20 animated counter-scrolling turbulent plasma-flame lobes creeping around all 4 rounded card edges!
+                let perim = 2.0 * (cw + ch);
+                let hw = cw * 0.5;
+                let hh = ch * 0.5;
+                let sample_perim = |s_in: f32| -> (f32, f32, f32, f32) {
+                    let s = s_in.rem_euclid(perim);
+                    if s < cw {
+                        (x - hw + s, y - hh, 0.0, -1.0)
+                    } else if s < cw + ch {
+                        (x + hw, y - hh + (s - cw), 1.0, 0.0)
+                    } else if s < 2.0 * cw + ch {
+                        (x + hw - (s - cw - ch), y + hh, 0.0, 1.0)
+                    } else {
+                        (x - hw, y + hh - (s - 2.0 * cw - ch), -1.0, 0.0)
+                    }
+                };
+                for k in 0..20 {
+                    let fk = k as f32;
+                    let dir = if k % 2 == 0 { 1.0 } else { -1.0 };
+                    let speed = if k % 2 == 0 { 42.0 } else { 29.0 };
+                    let s = (fk / 20.0) * perim + dir * t_now * speed;
+                    let (px, py, nx, ny) = sample_perim(s);
+                    // Turbulent flame-lick modulation (two incommensurate sine waves = organic plasma flicker!)
+                    let turb = 0.5 + 0.5 * (t_now * 6.2 + fk * 1.73).sin() * (t_now * 3.9 - fk * 2.31).cos();
+                    let push = 2.0 + turb * 7.5;
+                    let sz = 16.0 + turb * 18.0;
+                    // Outer warm fiery orange-gold lobe
+                    draw_tex_centered(
+                        a.glow_orb_tex,
+                        px + nx * push,
+                        py + ny * push - turb * 3.5,
+                        sz * 1.35,
+                        sz * 1.35,
+                        0.0,
+                        col_a(255, 146, 26, 0.24 + turb * 0.22),
+                    );
+                    // Inner hot golden-ivory plasma core hugging edge
+                    draw_tex_centered(
+                        a.glow_orb_tex,
+                        px + nx * (push * 0.35),
+                        py + ny * (push * 0.35),
+                        sz * 0.72,
+                        sz * 0.72,
+                        0.0,
+                        col_a(255, 236, 152, 0.26 + turb * 0.26),
+                    );
+                }
+                // 4. Twin racing golden specular glints orbiting opposite sides of card rim
+                for g_i in 0..2 {
+                    let s = ((t_now * 0.55 + g_i as f32 * 0.5).fract()) * perim;
+                    let (gx, gy, _, _) = sample_perim(s);
+                    draw_tex_centered(a.glow_orb_tex, gx, gy, 24.0, 24.0, 0.0, col_a(255, 250, 210, 0.72));
+                }
                 ffi::EndBlendMode();
             }
         }
         draw_tex_centered(a.tarot_back, x, y, cw, ch, rot, col(255, 255, 255, 255));
         if lifted {
-            // Subtle warm golden inner rim kiss (NO sharp white neon box!)
+            // Delicate Fresnel warm-gold edge sheen (NO harsh white border!)
             unsafe {
                 ffi::BeginBlendMode(ffi::BlendMode::BLEND_ADDITIVE as i32);
                 ffi::DrawRectangleRoundedLinesEx(
                     ffi::Rectangle { x: x - cw * 0.5 + 0.5, y: y - ch * 0.5 + 0.5, width: cw - 1.0, height: ch - 1.0 },
                     0.09,
                     4,
-                    1.2,
-                    col_a(255, 224, 128, 0.42),
+                    1.0,
+                    col_a(255, 228, 134, 0.36),
                 );
                 ffi::EndBlendMode();
             }
@@ -2451,19 +2553,37 @@ fn draw_tarot(app: &App, a: &Assets) {
 
     draw_text_center(a.font_zh_sm, spread.0, 320.0 + shx, 382.0 + shy, 14.0, 3.0, col(242, 218, 156, 220));
 
-    // Parabolic 3D-flip flight animation with glowing golden aura
+    // Parabolic 3D-flip flight animation with continuous tapered Hearthstone golden comet ribbon trail!
     if app.tarot_flight.active {
         let f = app.tarot_flight;
         let u = f.t.clamp(0.0, 1.0);
         let ease = 1.0 - (1.0 - u).powi(3);
         let x = f.start_x + (f.end_x - f.start_x) * ease;
-        let y = f.start_y + (f.end_y - f.start_y) * ease - (u * std::f32::consts::PI).sin() * 52.0;
+        let y = f.start_y + (f.end_y - f.start_y) * ease - (u * std::f32::consts::PI).sin() * 54.0;
         let flip_cos = (u * std::f32::consts::PI).cos();
         let w = (SLOT_W * flip_cos.abs()).max(4.0);
         let h = SLOT_H;
+        // 1. Tapered golden comet ribbon trail behind flying card
+        if app.tarot_flight_trail.len() >= 2 {
+            let n = app.tarot_flight_trail.len();
+            unsafe {
+                ffi::BeginBlendMode(ffi::BlendMode::BLEND_ADDITIVE as i32);
+                for i in 1..n {
+                    let frac = i as f32 / n as f32;
+                    let p0 = ffi::Vector2 { x: app.tarot_flight_trail[i - 1].0, y: app.tarot_flight_trail[i - 1].1 };
+                    let p1 = ffi::Vector2 { x: app.tarot_flight_trail[i].0, y: app.tarot_flight_trail[i].1 };
+                    ffi::DrawLineEx(p0, p1, frac * 22.0, col_a(255, 152, 28, frac * frac * 0.34));
+                    ffi::DrawLineEx(p0, p1, frac * 9.0, col_a(255, 232, 138, frac * frac * 0.62));
+                }
+                ffi::EndBlendMode();
+            }
+        }
+        // 2. Blazing golden charge core peaking as card reaches 90deg edge-on flip!
+        let edge_peak = 1.0 - flip_cos.abs();
         unsafe {
             ffi::BeginBlendMode(ffi::BlendMode::BLEND_ADDITIVE as i32);
-            ffi::DrawCircleGradient(ffi::Vector2 { x, y }, 62.0, col_a(255, 214, 96, 0.45), col(255, 160, 20, 0));
+            let core_r = 66.0 + edge_peak * 44.0;
+            draw_tex_centered(a.glow_orb_tex, x, y, core_r * 2.0, core_r * 2.0, 0.0, col_a(255, 212, 92, 0.45 + edge_peak * 0.48));
             ffi::EndBlendMode();
         }
         if u < 0.5 {
@@ -2486,13 +2606,19 @@ fn draw_tarot(app: &App, a: &Assets) {
             let base_rot = gr.rot + u * 0.55;
             for r in 0..gr.rays {
                 let ang = base_rot + (r as f32 / gr.rays as f32) * std::f32::consts::TAU;
-                let half_w = if r % 2 == 0 { 0.085 } else { 0.045 };
-                let len = max_len * if r % 2 == 0 { 1.0 } else { 0.72 };
+                let half_w = if r % 2 == 0 { 0.095 } else { 0.052 };
+                let len = max_len * if r % 2 == 0 { 1.0 } else { 0.74 };
                 let p0 = ffi::Vector2 { x: gr.x, y: gr.y };
-                let p1 = ffi::Vector2 { x: gr.x + (ang - half_w).cos() * len, y: gr.y + (ang - half_w).sin() * len };
-                let p2 = ffi::Vector2 { x: gr.x + (ang + half_w).cos() * len, y: gr.y + (ang + half_w).sin() * len };
-                let ray_col = if gr.major { col_a(255, 224, 118, env * 0.34) } else { col_a(255, 204, 88, env * 0.26) };
-                ffi::DrawTriangle(p0, p2, p1, ray_col);
+                // Outer warm amber beam
+                let o1 = ffi::Vector2 { x: gr.x + (ang - half_w * 1.35).cos() * len, y: gr.y + (ang - half_w * 1.35).sin() * len };
+                let o2 = ffi::Vector2 { x: gr.x + (ang + half_w * 1.35).cos() * len, y: gr.y + (ang + half_w * 1.35).sin() * len };
+                let outer_col = if gr.major { col_a(255, 168, 36, env * 0.16) } else { col_a(255, 160, 42, env * 0.12) };
+                ffi::DrawTriangle(p0, o2, o1, outer_col);
+                // Inner golden core beam
+                let p1 = ffi::Vector2 { x: gr.x + (ang - half_w * 0.58).cos() * (len * 0.88), y: gr.y + (ang - half_w * 0.58).sin() * (len * 0.88) };
+                let p2 = ffi::Vector2 { x: gr.x + (ang + half_w * 0.58).cos() * (len * 0.88), y: gr.y + (ang + half_w * 0.58).sin() * (len * 0.88) };
+                let core_col = if gr.major { col_a(255, 240, 162, env * 0.30) } else { col_a(255, 224, 118, env * 0.22) };
+                ffi::DrawTriangle(p0, p2, p1, core_col);
             }
         }
 
@@ -2515,11 +2641,12 @@ fn draw_tarot(app: &App, a: &Assets) {
             ffi::DrawCircleGradient(ffi::Vector2 { x: fl.x, y: fl.y }, rad, col_a(255, 250, 218, a_f), col(255, 160, 24, 0));
         }
 
-        // 4. Blinding 90deg Mid-Flip Vertical Light Slashes
+        // 4. Blinding 90deg Mid-Flip Anamorphic Cross-Flare Starburst (vertical + horizontal light blades!)
         for sl in &app.tarot_slashes {
             let u = (sl.life / sl.max_life).clamp(0.0, 1.0);
-            let a_s = (u * std::f32::consts::PI).sin() * 0.95;
-            let hw = 4.5 * (1.0 - u * 0.4);
+            let a_s = (u * std::f32::consts::PI).sin() * 0.96;
+            let hw = 5.0 * (1.0 - u * 0.45);
+            // Vertical golden light blade
             ffi::DrawRectangleGradientV(
                 (sl.x - hw) as i32,
                 (sl.y - sl.h * 0.5) as i32,
@@ -2536,28 +2663,55 @@ fn draw_tarot(app: &App, a: &Assets) {
                 col_a(255, 252, 232, a_s),
                 col(255, 220, 120, 0),
             );
+            // Horizontal anamorphic lens-flare blade (classic Hearthstone pack-rip flash!)
+            let bw = 118.0 * (0.45 + u * 0.65);
+            let bh = 3.2 * (1.0 - u * 0.4);
+            ffi::DrawRectangleGradientH(
+                (sl.x - bw) as i32,
+                (sl.y - bh) as i32,
+                bw as i32,
+                (bh * 2.0) as i32,
+                col(255, 210, 96, 0),
+                col_a(255, 252, 230, a_s * 0.85),
+            );
+            ffi::DrawRectangleGradientH(
+                sl.x as i32,
+                (sl.y - bh) as i32,
+                bw as i32,
+                (bh * 2.0) as i32,
+                col_a(255, 252, 230, a_s * 0.85),
+                col(255, 210, 96, 0),
+            );
+            draw_tex_centered(a.glow_orb_tex, sl.x, sl.y, 76.0, 76.0, 0.0, col_a(255, 250, 216, a_s));
         }
 
-        // 5. Golden Synthesis Arc Linking Slot 1 -> Slot 2 -> Slot 3 on 3rd Card Completion!
+        // 5. Twin-Strand Crackling Golden Synthesis Arc Linking Slot 1 -> Slot 2 -> Slot 3!
         if app.tarot_beam_t > 0.01 {
             let u = 1.0 - app.tarot_beam_t;
-            let a_b = (u * std::f32::consts::PI).sin() * 0.9;
-            let beam_col = col_a(255, 229, 148, a_b);
-            let glow_col = col_a(255, 168, 40, a_b * 0.45);
+            let a_b = (u * std::f32::consts::PI).sin() * 0.92;
+            let beam_col = col_a(255, 244, 192, a_b);
+            let glow_col = col_a(255, 168, 40, a_b * 0.48);
             for seg_pair in [(222.0_f32, 271.0_f32, 320.0_f32), (320.0, 369.0, 418.0)] {
                 let (x0, cx_b, x2) = seg_pair;
                 let mut prev = ffi::Vector2 { x: x0, y: 286.0 };
-                for k in 1..=12 {
-                    let t = k as f32 / 12.0;
+                let mut prev2 = prev;
+                for k in 1..=14 {
+                    let t = k as f32 / 14.0;
                     let inv = 1.0 - t;
-                    let pt = ffi::Vector2 {
-                        x: inv * inv * x0 + 2.0 * inv * t * cx_b + t * t * x2,
-                        y: inv * inv * 286.0 + 2.0 * inv * t * 252.0 + t * t * 286.0,
-                    };
-                    ffi::DrawLineEx(prev, pt, 7.5, glow_col);
-                    ffi::DrawLineEx(prev, pt, 2.8, beam_col);
+                    let bx = inv * inv * x0 + 2.0 * inv * t * cx_b + t * t * x2;
+                    let by = inv * inv * 286.0 + 2.0 * inv * t * 250.0 + t * t * 286.0;
+                    let jit = (app.time * 26.0 + k as f32 * 2.1).sin() * 5.0 * (t * std::f32::consts::PI).sin();
+                    let pt = ffi::Vector2 { x: bx, y: by + jit };
+                    let pt2 = ffi::Vector2 { x: bx, y: by - jit * 0.75 };
+                    ffi::DrawLineEx(prev, pt, 8.0, glow_col);
+                    ffi::DrawLineEx(prev, pt, 2.6, beam_col);
+                    ffi::DrawLineEx(prev2, pt2, 1.6, col_a(255, 216, 108, a_b * 0.72));
                     prev = pt;
+                    prev2 = pt2;
                 }
+            }
+            for &(sx, sy) in &SLOTS3 {
+                draw_tex_centered(a.glow_orb_tex, sx, sy, 84.0, 84.0, 0.0, col_a(255, 230, 136, a_b * 0.65));
             }
         }
 

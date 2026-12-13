@@ -33,10 +33,12 @@ DESK_CX = 573.0
 TABLE_FLOW_LOCK = np.clip((DESK_TOP_Y + 24.0 - Y_GRID) / 24.0, 0.0, 1.0)[:, :, None]
 
 _DIS = cv.DISOpticalFlow_create(cv.DISOPTICAL_FLOW_PRESET_MEDIUM)
-_DIS.setFinestScale(1)
-_DIS.setGradientDescentIterations(24)
+_DIS.setFinestScale(0)
+_DIS.setGradientDescentIterations(32)
 _DIS.setPatchSize(12)
-_DIS.setPatchStride(4)
+_DIS.setPatchStride(3)
+_DIS.setUseSpatialPropagation(True)
+_DIS.setVariationalRefinementIterations(5)
 
 
 def smooth(t):
@@ -279,10 +281,10 @@ def interp_flow_safe(a, b, fab, fba, t):
         u_to_a = -t * vel
         u_to_b = (1.0 - t) * vel
     err = np.linalg.norm(f_ab_s + f_ba_s, axis=2)
-    conf = np.clip((44.0 - err) / 22.0, 0.0, 1.0).astype(np.float32)
-    conf = cv.GaussianBlur(conf, (0, 0), 4.0)[:, :, None]
-    u_to_a = cv.GaussianBlur(u_to_a, (0, 0), 2.0)
-    u_to_b = cv.GaussianBlur(u_to_b, (0, 0), 2.0)
+    conf = np.clip((110.0 - err) / 48.0, 0.0, 1.0).astype(np.float32)
+    conf = cv.GaussianBlur(conf, (0, 0), 3.0)[:, :, None]
+    u_to_a = cv.GaussianBlur(u_to_a, (0, 0), 1.6)
+    u_to_b = cv.GaussianBlur(u_to_b, (0, 0), 1.6)
     wa = cv.remap(a, X_GRID + u_to_a[:, :, 0], Y_GRID + u_to_a[:, :, 1], cv.INTER_LINEAR, borderMode=cv.BORDER_REPLICATE)
     wb = cv.remap(b, X_GRID + u_to_b[:, :, 0], Y_GRID + u_to_b[:, :, 1], cv.INTER_LINEAR, borderMode=cv.BORDER_REPLICATE)
     flow_blend = wa.astype(np.float32) * (1.0 - t) + wb.astype(np.float32) * t
@@ -307,12 +309,11 @@ def play_arc(keyframes, span_weights, total_frames, curve='inout', lock_table=Tr
 
 def build_toss_frames(name, toss_map, shared_pivot):
     t = toss_map[name]
-    duck_tail = toss_map['tarot'][7:12]
     yield t[0]
     if name == 'compass':
-        swipe_seq = [t[0], t[1], t[2], t[3], t[4], t[6]]
-        swipe_w = [0.9, 0.85, 0.85, 0.85, 1.0]
-        duck_seq = [t[6]] + duck_tail
+        swipe_seq = [t[0], t[1], t[2], t[3], t[4], t[5], t[6]]
+        swipe_w = [0.85, 0.85, 0.8, 0.8, 0.8, 0.9]
+        duck_seq = [t[6], t[7], t[8], t[9], t[10], shared_pivot]
     else:
         swipe_seq = [t[0], t[1], t[2], t[3], t[4], t[5], t[6]]
         swipe_w = [0.85, 0.85, 0.8, 0.8, 0.8, 0.9]
