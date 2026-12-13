@@ -718,7 +718,7 @@ fn smooth_noise(t: f32, seed: f32) -> f32 {
     hash01(i + seed * 97.3) * (1.0 - u) + hash01(i + 1.0 + seed * 97.3) * u
 }
 
-fn draw_woodblock_line(x1: f32, y1: f32, x2: f32, y2: f32, base_w: f32, alpha: f32, seed: f32) {
+fn draw_woodblock_line_rgb(x1: f32, y1: f32, x2: f32, y2: f32, base_w: f32, alpha: f32, seed: f32, rgb: (u8, u8, u8)) {
     let dx = x2 - x1;
     let dy = y2 - y1;
     let len = dx.hypot(dy);
@@ -743,9 +743,9 @@ fn draw_woodblock_line(x1: f32, y1: f32, x2: f32, y2: f32, base_w: f32, alpha: f
             let p1 = ffi::Vector2 { x: px1, y: py1 };
             unsafe {
                 // Faint ink bleed halo
-                ffi::DrawLineEx(p0, p1, base_w + 1.1, col_a(18, 15, 12, alpha * 0.14));
+                ffi::DrawLineEx(p0, p1, base_w + 1.1, col_a(rgb.0, rgb.1, rgb.2, alpha * 0.14));
                 // Main mottled letterpress ink segment
-                ffi::DrawLineEx(p0, p1, (base_w * press).max(0.65), col_a(18, 15, 12, alpha * ink_var));
+                ffi::DrawLineEx(p0, p1, (base_w * press).max(0.65), col_a(rgb.0, rgb.1, rgb.2, alpha * ink_var));
             }
         }
         px0 = px1;
@@ -753,15 +753,23 @@ fn draw_woodblock_line(x1: f32, y1: f32, x2: f32, y2: f32, base_w: f32, alpha: f
     }
 }
 
-fn draw_woodblock_rect(x: f32, y: f32, w: f32, h: f32, base_w: f32, alpha: f32, seed: f32) {
-    let ov = 0.5;
-    draw_woodblock_line(x - ov, y, x + w + ov, y, base_w, alpha, seed + 1.0);
-    draw_woodblock_line(x + w, y - ov, x + w, y + h + ov, base_w, alpha, seed + 2.0);
-    draw_woodblock_line(x + w + ov, y + h, x - ov, y + h, base_w, alpha, seed + 3.0);
-    draw_woodblock_line(x, y + h + ov, x, y - ov, base_w, alpha, seed + 4.0);
+fn draw_woodblock_line(x1: f32, y1: f32, x2: f32, y2: f32, base_w: f32, alpha: f32, seed: f32) {
+    draw_woodblock_line_rgb(x1, y1, x2, y2, base_w, alpha, seed, (18, 15, 12));
 }
 
-fn draw_woodblock_circle(cx: f32, cy: f32, r: f32, base_w: f32, alpha: f32, seed: f32) {
+fn draw_woodblock_rect_rgb(x: f32, y: f32, w: f32, h: f32, base_w: f32, alpha: f32, seed: f32, rgb: (u8, u8, u8)) {
+    let ov = 0.5;
+    draw_woodblock_line_rgb(x - ov, y, x + w + ov, y, base_w, alpha, seed + 1.0, rgb);
+    draw_woodblock_line_rgb(x + w, y - ov, x + w, y + h + ov, base_w, alpha, seed + 2.0, rgb);
+    draw_woodblock_line_rgb(x + w + ov, y + h, x - ov, y + h, base_w, alpha, seed + 3.0, rgb);
+    draw_woodblock_line_rgb(x, y + h + ov, x, y - ov, base_w, alpha, seed + 4.0, rgb);
+}
+
+fn draw_woodblock_rect(x: f32, y: f32, w: f32, h: f32, base_w: f32, alpha: f32, seed: f32) {
+    draw_woodblock_rect_rgb(x, y, w, h, base_w, alpha, seed, (18, 15, 12));
+}
+
+fn draw_woodblock_circle_rgb(cx: f32, cy: f32, r: f32, base_w: f32, alpha: f32, seed: f32, rgb: (u8, u8, u8)) {
     if alpha <= 0.01 {
         return;
     }
@@ -779,12 +787,16 @@ fn draw_woodblock_circle(cx: f32, cy: f32, r: f32, base_w: f32, alpha: f32, seed
             let press = 0.72 + (0.5 + 0.5 * (a * 5.0 + seed * 1.9).sin()) * 0.44;
             let ink_var = 0.72 + hash01(i as f32 * 4.7 + seed * 91.0) * 0.32;
             unsafe {
-                ffi::DrawLineEx(prev, cur, base_w + 1.1, col_a(18, 15, 12, alpha * 0.13));
-                ffi::DrawLineEx(prev, cur, (base_w * press).max(0.65), col_a(18, 15, 12, alpha * ink_var));
+                ffi::DrawLineEx(prev, cur, base_w + 1.1, col_a(rgb.0, rgb.1, rgb.2, alpha * 0.13));
+                ffi::DrawLineEx(prev, cur, (base_w * press).max(0.65), col_a(rgb.0, rgb.1, rgb.2, alpha * ink_var));
             }
         }
         prev = cur;
     }
+}
+
+fn draw_woodblock_circle(cx: f32, cy: f32, r: f32, base_w: f32, alpha: f32, seed: f32) {
+    draw_woodblock_circle_rgb(cx, cy, r, base_w, alpha, seed, (18, 15, 12));
 }
 
 pub fn draw_app(app: &App, a: &Assets) {
@@ -1764,13 +1776,20 @@ fn draw_bazi_wheel(app: &App, a: &Assets) {
     draw_woodblock_rect(18.0, 12.0, 604.0, 428.0, 2.2, 0.84 * bg_alpha, 11.0);
     draw_woodblock_rect(24.0, 18.0, 592.0, 416.0, 1.0, 0.74 * bg_alpha, 23.0);
 
-    // Concentric mottled woodblock rings
+    // Concentric mottled woodblock rings (active ring blushes bold cinnabar red while editing!)
     let rings = [(122.0, 0usize, 31.0), (94.0, 1, 47.0), (67.0, 2, 61.0), (41.0, 3, 79.0)];
     for (r, idx, seed) in rings {
         let act = app.bazi_col == idx;
-        draw_woodblock_circle(cx, cy, r, if act { 2.6 } else { 1.15 }, (if act { 0.92 } else { 0.46 }) * bg_alpha, seed);
+        let rt = app.bazi_edit_red_t[idx];
+        let ring_rgb = (
+            lerp(18.0, 174.0, rt) as u8,
+            lerp(15.0, 32.0, rt) as u8,
+            lerp(12.0, 24.0, rt) as u8,
+        );
+        let bw = if act { lerp(2.6, 3.4, rt) } else { 1.15 };
+        draw_woodblock_circle_rgb(cx, cy, r, bw, (if act { 0.94 } else { 0.46 }) * bg_alpha, seed, ring_rgb);
         if act {
-            draw_woodblock_circle(cx, cy, r - 3.2, 0.9, 0.36 * bg_alpha, seed + 5.0);
+            draw_woodblock_circle_rgb(cx, cy, r - 3.2, lerp(0.9, 1.35, rt), lerp(0.36, 0.56, rt) * bg_alpha, seed + 5.0, ring_rgb);
         }
     }
 
@@ -1808,36 +1827,74 @@ fn draw_bazi_wheel(app: &App, a: &Assets) {
     ];
     for (idx, &(lbl, val, x, y, seed)) in cols.iter().enumerate() {
         let act = app.bazi_col == idx;
-        let editing_this = act && app.bazi_editing;
+        let rt = app.bazi_edit_red_t[idx];
         let dim = app.bazi_editing && !act;
-        let box_a = bg_alpha * if dim { 0.42 } else { 1.0 };
-        if act {
+        let box_a = bg_alpha * if dim { 0.45 } else { 1.0 };
+
+        // Smoothly interpolate charcoal black ink (18,15,12) -> rich cinnabar seal-ink red (178,30,22) while editing!
+        let border_rgb = (
+            lerp(18.0, 178.0, rt) as u8,
+            lerp(15.0, 30.0, rt) as u8,
+            lerp(12.0, 22.0, rt) as u8,
+        );
+        let lbl_rgb = (
+            lerp(43.0, 166.0, rt) as u8,
+            lerp(36.0, 32.0, rt) as u8,
+            lerp(29.0, 24.0, rt) as u8,
+        );
+        let val_rgb = (
+            lerp(17.0, 178.0, rt) as u8,
+            lerp(14.0, 26.0, rt) as u8,
+            lerp(11.0, 20.0, rt) as u8,
+        );
+
+        if act || rt > 0.01 {
             unsafe {
+                let wash_rgb = (
+                    lerp(20.0, 178.0, rt) as u8,
+                    lerp(17.0, 32.0, rt) as u8,
+                    lerp(14.0, 24.0, rt) as u8,
+                );
+                let wash_a = if act { lerp(0.085, 0.125, rt) } else { 0.085 * rt };
                 ffi::DrawRectangle(
                     (x - 60.0) as i32,
                     (y - 34.0) as i32,
                     120,
                     68,
-                    col_a(20, 17, 14, (if editing_this { 0.145 } else { 0.085 }) * bg_alpha),
+                    col_a(wash_rgb.0, wash_rgb.1, wash_rgb.2, wash_a * bg_alpha),
                 );
             }
         }
-        draw_woodblock_rect(
-            x - 60.0, y - 34.0, 120.0, 68.0,
-            if editing_this { 2.8 } else if act { 2.2 } else { 1.15 },
-            (if editing_this { 0.96 } else if act { 0.88 } else { 0.48 }) * box_a,
-            seed,
-        );
-        if act {
-            draw_woodblock_rect(
+        let outer_w = if act { lerp(2.2, 3.6, rt) } else { lerp(1.15, 3.6, rt) };
+        let outer_a = if act { lerp(0.88, 0.98, rt) } else { lerp(0.48, 0.98, rt) };
+        draw_woodblock_rect_rgb(x - 60.0, y - 34.0, 120.0, 68.0, outer_w, outer_a * box_a, seed, border_rgb);
+        if act || rt > 0.02 {
+            draw_woodblock_rect_rgb(
                 x - 56.5, y - 30.5, 113.0, 61.0,
-                if editing_this { 1.15 } else { 0.75 },
-                (if editing_this { 0.62 } else { 0.34 }) * bg_alpha,
+                lerp(0.75, 1.75, rt),
+                lerp(0.34, 0.78, rt) * box_a,
                 seed + 7.0,
+                border_rgb,
             );
         }
-        draw_text_center(a.font_zh, lbl, x, y - 22.0, 15.0, 0.6, col_a(43, 36, 29, box_a));
-        draw_text_center(a.font_zh, val, x, y + 3.0, 22.0, 1.0, col_a(17, 14, 11, box_a));
+
+        // Bold + Cinnabar Red text while editing (crisp faux-bold multi-pass stroke + subtle size lift!)
+        let lbl_sz = lerp(15.0, 16.0, rt);
+        let val_sz = lerp(22.0, 24.2, rt);
+        let lbl_col = col_a(lbl_rgb.0, lbl_rgb.1, lbl_rgb.2, box_a);
+        let val_col = col_a(val_rgb.0, val_rgb.1, val_rgb.2, box_a);
+        if rt > 0.15 {
+            let bold_a = box_a * (rt * 0.72);
+            let lbl_bold = col_a(lbl_rgb.0, lbl_rgb.1, lbl_rgb.2, bold_a);
+            let val_bold = col_a(val_rgb.0, val_rgb.1, val_rgb.2, bold_a);
+            draw_text_center(a.font_zh, lbl, x - 0.55, y - 22.5, lbl_sz, 0.6, lbl_bold);
+            draw_text_center(a.font_zh, lbl, x + 0.55, y - 22.5, lbl_sz, 0.6, lbl_bold);
+            draw_text_center(a.font_zh, val, x - 0.75, y + 2.0, val_sz, 1.0, val_bold);
+            draw_text_center(a.font_zh, val, x + 0.75, y + 2.0, val_sz, 1.0, val_bold);
+            draw_text_center(a.font_zh, val, x, y + 2.0 - 0.5, val_sz, 1.0, val_bold);
+        }
+        draw_text_center(a.font_zh, lbl, x, y - 22.5, lbl_sz, 0.6, lbl_col);
+        draw_text_center(a.font_zh, val, x, y + 2.0, val_sz, 1.0, val_col);
     }
 
     // Center seal ("落 印 / 起 盤", NO key hint! Charges smoothly on long-press A)

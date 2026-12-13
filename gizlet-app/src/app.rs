@@ -250,6 +250,9 @@ pub struct App {
     pub bazi_is_male: bool,
     pub bazi_col: usize,
     pub bazi_editing: bool,
+    pub bazi_edit_changed: bool,
+    pub bazi_edit_idle_s: f32,
+    pub bazi_edit_red_t: [f32; 4],
     pub bazi_fold: usize,
     pub bazi_spread: usize,
     pub bazi_chart_idx: usize,
@@ -392,6 +395,9 @@ impl App {
             bazi_is_male: true,
             bazi_col: 0,
             bazi_editing: false,
+            bazi_edit_changed: false,
+            bazi_edit_idle_s: 0.0,
+            bazi_edit_red_t: [0.0; 4],
             bazi_fold: 0,
             bazi_spread: 0,
             bazi_chart_idx: 0,
@@ -635,6 +641,10 @@ impl App {
         if commit && !self.solar_drum.values.is_empty() {
             let (sy, sm, sd, sh) = self.solar_drum_candidate();
             self.apply_solar_to_lunar(sy, sm, sd, sh);
+            // Auto-confirm back to black ink after Solar -> Lunar conversion!
+            self.bazi_editing = false;
+            self.bazi_edit_changed = false;
+            self.bazi_edit_idle_s = 0.0;
             sfx.play(Sfx::Tick);
         }
         self.solar_drum.open = false;
@@ -677,6 +687,9 @@ impl App {
         self.screen = Screen::BaziWheel;
         self.bazi_unroll_t = 0.0;
         self.bazi_editing = false;
+        self.bazi_edit_changed = false;
+        self.bazi_edit_idle_s = 0.0;
+        self.bazi_edit_red_t = [0.0; 4];
         self.bazi_a_hold = false;
         self.bazi_a_time = 0.0;
         self.bazi_a_consumed = false;
@@ -1418,6 +1431,12 @@ impl App {
                 let target_a = if self.solar_drum.open { 1.0 } else { 0.0 };
                 self.solar_drum.alpha += (target_a - self.solar_drum.alpha).clamp(-dt / 0.34, dt / 0.34);
 
+                // Smooth 160ms ink transition between bold cinnabar red (editing) and confirmed black ink
+                for i in 0..4 {
+                    let tgt = if self.bazi_editing && self.bazi_col == i { 1.0 } else { 0.0 };
+                    self.bazi_edit_red_t[i] += (tgt - self.bazi_edit_red_t[i]).clamp(-dt / 0.16, dt / 0.16);
+                }
+
                 // B button: close drum -> exit edit -> back to hub
                 if ctrl.pressed(Button::B) {
                     if self.solar_drum.open {
@@ -1425,6 +1444,8 @@ impl App {
                         sfx.play(Sfx::Tick);
                     } else if self.bazi_editing {
                         self.bazi_editing = false;
+                        self.bazi_edit_changed = false;
+                        self.bazi_edit_idle_s = 0.0;
                         self.edit_push_dir = 0;
                         self.edit_hold_s = 0.0;
                         sfx.play(Sfx::Tick);
@@ -1481,6 +1502,8 @@ impl App {
                     self.bazi_cast_charge = 0.0;
                     if short_tap {
                         self.bazi_editing = !self.bazi_editing;
+                        self.bazi_edit_changed = false;
+                        self.bazi_edit_idle_s = 0.0;
                         self.edit_push_dir = 0;
                         self.edit_hold_s = 0.0;
                         sfx.play(Sfx::Tick);
@@ -1519,20 +1542,42 @@ impl App {
                         }
                     }
                 } else if self.bazi_editing {
-                    if active_dir != 0 {
+                    // Left/Right while editing immediately confirms & hops to adjacent column!
+                    if ctrl.nav(Button::Left) || ctrl.nav(Button::Right) {
+                        self.bazi_editing = false;
+                        self.bazi_edit_changed = false;
+                        self.bazi_edit_idle_s = 0.0;
+                        self.edit_push_dir = 0;
+                        self.edit_hold_s = 0.0;
+                        self.bazi_col = if self.bazi_col < 2 { self.bazi_col + 2 } else { self.bazi_col - 2 };
+                        sfx.play(Sfx::Tick);
+                    } else if active_dir != 0 {
+                        self.bazi_edit_idle_s = 0.0;
                         if self.edit_push_dir != active_dir {
                             self.edit_push_dir = active_dir;
                             self.edit_hold_s = 0.0;
+                            self.bazi_edit_changed = true;
                             self.adjust_bazi(active_dir, sfx);
                         } else {
                             self.edit_hold_s += dt;
                             if self.edit_hold_s >= 0.34 {
+                                self.bazi_edit_changed = true;
                                 self.open_solar_drum(self.bazi_col, sfx);
                             }
                         }
                     } else {
                         self.edit_push_dir = 0;
                         self.edit_hold_s = 0.0;
+                        // 800ms idle auto-confirm after any value change (turns back to black automatically!)
+                        if self.bazi_edit_changed {
+                            self.bazi_edit_idle_s += dt;
+                            if self.bazi_edit_idle_s >= 0.80 {
+                                self.bazi_editing = false;
+                                self.bazi_edit_changed = false;
+                                self.bazi_edit_idle_s = 0.0;
+                                sfx.play(Sfx::Tick);
+                            }
+                        }
                     }
                 } else {
                     // Browse mode: 2D spatial focus across 4 corner boxes

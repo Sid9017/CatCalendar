@@ -1,5 +1,5 @@
 id = "io.gizlet.cat-calendar"
-version = "0.1.0"
+version = "0.1.1"
 name = "Cat Calendar"
 kind = "app"
 category = "app"
