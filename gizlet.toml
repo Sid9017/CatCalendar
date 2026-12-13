@@ -4,17 +4,28 @@ name = "Cat Calendar"
 kind = "app"
 category = "app"
 subcategories = ["utility"]
-description = "Interactive 2.5D orange cat desk with Gregorian & Chinese Lunar scrolls, aged Xuan-paper Bazi chart, bronze shell Liuyao/Shengbei, and LUNA 78-card Tarot."
+description = "Hand-painted watercolor cat desk with Gregorian & Chinese Lunar scrolls, Xuan-paper Four Pillars Bazi with plain-language guides, bronze shell Liuyao/Shengbei, and LUNA 78-card Tarot."
 color = "#1F4854"
 license = "MIT"
 runtime = 1
-icon = "scripts/AppIcon.png"
+icon = "store/icon.png"
+cover = "store/cover.jpg"
+screenshots = [
+  "store/screenshots/01-home.jpg",
+  "store/screenshots/02-almanac.jpg",
+  "store/screenshots/03-bazi.jpg",
+  "store/screenshots/04-tarot.jpg",
+]
 
 [names]
 zh-CN = "喵历"
 
 [descriptions]
-zh-CN = "可交互 2.5D 橘猫案台：星空公历与梨花黄历双卷轴、泛黄宣纸四柱八字三折盘、桌面黑墨六爻与圣杯、以及 LUNA 78 张塔罗牌。"
+zh-CN = "手绘水彩 2.5D 橘猫案台：星空公历与梨花黄历双卷轴、带全格白话释义的宣纸四柱八字三折盘、六爻龟壳与圣杯、以及 LUNA 78 张塔罗牌。"
+
+[about]
+en = "store/about.en.md"
+zh-CN = "store/about.zh-CN.md"
 
 [[packages]]
 target = "aarch64-unknown-linux-gnu"
@@ -23,35 +34,35 @@ entry = "bin/cat-calendar"
 
 [[controls]]
 button = "dpad"
-action = "Navigate props, wheel, folds, and cards"
-actions = { zh-CN = "切换法器、拨动生辰、翻折与选牌" }
+action = "Switch props, adjust wheel, browse folds and cards"
+actions = { zh-CN = "切换法器 / 拨动生辰 / 阅览三折与选牌" }
 
 [[controls]]
 button = "a"
-action = "Enter / Edit / Long-press to cast or shake"
-actions = { zh-CN = "进入 / 编辑 / 长按起盘或摇卦" }
+action = "Enter, open Bazi cell guide, draw card or cast"
+actions = { zh-CN = "进入 / 查看八字白话释义 / 抽牌或起卦" }
 
 [[controls]]
 button = "b"
-action = "Back / Exit edit"
-actions = { zh-CN = "返回 / 退出编辑" }
+action = "Back or close overlay"
+actions = { zh-CN = "返回 / 关闭弹窗或卷轴" }
 
 [[controls]]
 button = "x"
-action = "Toggle gender / Shengbei / Tarot spread"
-actions = { zh-CN = "切换乾坤造 / 圣杯 / 塔罗牌阵" }
+action = "Toggle gender, Liuyao/Shengbei, or Tarot spread"
+actions = { zh-CN = "切换乾坤造 / 六爻圣杯 / 塔罗牌阵" }
 
 [[controls]]
 button = "y"
-action = "Reset birth / Liuyao / Shuffle Tarot"
+action = "Reset chart, clear desk, or shuffle Tarot"
 actions = { zh-CN = "重置生辰 / 清桌重起 / 塔罗洗牌" }
 
 [[controls]]
 button = "l"
-action = "Blue Gregorian scroll / Previous Bazi fold / Switch Liuyao"
-actions = { zh-CN = "拉出星空公历 / 上一折 / 切换六爻圣杯" }
+action = "Pull Gregorian scroll or previous Bazi fold"
+actions = { zh-CN = "拉出星空公历 / 切换八字上一折" }
 
 [[controls]]
 button = "r"
-action = "Red Lunar scroll / Next Bazi fold / Switch Liuyao"
-actions = { zh-CN = "拉出梨花黄历 / 下一折 / 切换六爻圣杯" }
+action = "Pull Lunar almanac scroll or next Bazi fold"
+actions = { zh-CN = "拉出梨花黄历 / 切换八字下一折" }

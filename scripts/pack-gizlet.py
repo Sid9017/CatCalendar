@@ -146,7 +146,7 @@ def main() -> int:
     (package,) = (item for item in spec["packages"] if item["target"] == args.target)
 
     manifest = {"schema": 1}
-    for key in ("id", "name", "names", "version", "description", "descriptions", "runtime", "color"):
+    for key in ("id", "name", "names", "version", "category", "description", "descriptions", "runtime", "color"):
         if key in spec:
             manifest[key] = spec[key]
     for key in ("target", "tier", "entry"):
