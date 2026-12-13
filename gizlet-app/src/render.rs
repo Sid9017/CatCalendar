@@ -95,7 +95,7 @@ fn collect_codepoints() -> Vec<i32> {
         "公曆選擇年份月份日期時辰",
         "塔羅牌陣現況阻力指引過去現在未來心意阻礙走向正位逆位沙漏倒轉七十八張已重新洗勻切換典籍翻閱解讀",
         "宜忌沖煞東南西北鼠牛虎兔龍蛇馬羊猴雞狗豬祭祀祈福求嗣開光出行嫁娶納采訂盟開市立券修造動土栽種納畜安床會親友沐浴裁衣冠笄移徙交易掛匾納財齋醮解除掃舍安葬破土伐木作梁詞訟遠行掘井開倉出貨財置產針灸造橋入宅安門修墳行喪作灶",
-        "儀政秘諭音餘納七四次節氣值神喵曆暦歲",
+        "儀政秘諭音餘納七四次節氣值神喵曆暦歲匱黃道堂刻吉",
         "·・，。：；！？「」（）《》○×／—…　ＡＢＸＹＬＲ１２"
     );
     add_str(static_corpus, &mut set);
@@ -244,24 +244,54 @@ fn draw_tex_centered(tex: ffi::Texture2D, cx: f32, cy: f32, w: f32, h: f32, rot_
     }
 }
 
+/// Draw texture inside virtual rect [x0, y0, x1, y1] (in 1152x864 source coordinates scaled by 1/1.8 to 640x480)
+/// rotating smoothly around anatomical pivot [px, py] (also in 1152x864 coordinates).
+fn draw_rig_part(
+    tex: ffi::Texture2D,
+    rect: [f32; 4],
+    pivot: [f32; 2],
+    dx: f32,
+    dy: f32,
+    rot_deg: f32,
+    tint: ffi::Color,
+) {
+    if tex.id == 0 {
+        return;
+    }
+    const S: f32 = 1.0 / 1.8; // 1152x864 -> 640x480 exact ratio
+    let x = rect[0] * S;
+    let y = rect[1] * S;
+    let w = (rect[2] - rect[0]) * S;
+    let h = (rect[3] - rect[1]) * S;
+    let px = pivot[0] * S;
+    let py = pivot[1] * S;
+    let src = ffi::Rectangle { x: 0.0, y: 0.0, width: tex.width as f32, height: tex.height as f32 };
+    let dst = ffi::Rectangle { x: px + dx, y: py + dy, width: w, height: h };
+    let origin = ffi::Vector2 { x: px - x, y: py - y };
+    unsafe {
+        ffi::DrawTexturePro(tex, src, dst, origin, rot_deg, tint);
+    }
+}
+
 /// Draw true-silhouette warm golden halo behind a transparent RGBA cutout (NO outline ring!)
 fn draw_silhouette_halo(tex: ffi::Texture2D, x: f32, y: f32, w: f32, h: f32, intensity: f32, breath: f32) {
     if tex.id == 0 || intensity <= 0.01 {
         return;
     }
     let a = (intensity * breath).clamp(0.0, 1.0);
-    // Outer soft amber-gold halo
-    let outer_col = col_a(238, 192, 96, 0.14 * a);
-    for i in 0..8 {
-        let ang = (i as f32) * std::f32::consts::TAU / 8.0;
-        draw_tex_fit(tex, x + ang.cos() * 8.0, y + ang.sin() * 8.0, w, h, outer_col);
+    // Additive soft volumetric warm-golden outer & inner silhouette aura (zero muddy fringe!)
+    unsafe { ffi::BeginBlendMode(ffi::BlendMode::BLEND_ADDITIVE as i32); }
+    let outer_col = col_a(235, 186, 88, 0.11 * a);
+    for i in 0..10 {
+        let ang = (i as f32) * std::f32::consts::TAU / 10.0;
+        draw_tex_fit(tex, x + ang.cos() * 9.0, y + ang.sin() * 9.0, w, h, outer_col);
     }
-    // Mid warm golden silhouette halo
-    let mid_col = col_a(255, 228, 152, 0.24 * a);
+    let mid_col = col_a(255, 224, 140, 0.18 * a);
     for i in 0..8 {
         let ang = (i as f32) * std::f32::consts::TAU / 8.0 + 0.39;
-        draw_tex_fit(tex, x + ang.cos() * 3.8, y + ang.sin() * 3.8, w, h, mid_col);
+        draw_tex_fit(tex, x + ang.cos() * 4.0, y + ang.sin() * 4.0, w, h, mid_col);
     }
+    unsafe { ffi::EndBlendMode(); }
     // Crisp illuminated prop overlay
     draw_tex_fit(tex, x, y, w, h, col_a(255, 248, 232, a));
 }
@@ -483,42 +513,70 @@ pub fn draw_app(app: &App, a: &Assets) {
 }
 
 fn draw_home(app: &App, a: &Assets) {
+    // Exact 1152x864 rects & anatomical pivots from ui/cat-rig-25d.js & ui/media/rig/rig-manifest.json
+    const R_TASSEL_BLUE: [f32; 4] = [264.0, 120.0, 312.0, 220.0];
+    const R_TASSEL_RED: [f32; 4]  = [840.0, 120.0, 888.0, 220.0];
+    const R_EAR_LEFT: [f32; 4]    = [352.0, 268.0, 504.0, 412.0];
+    const R_EAR_RIGHT: [f32; 4]   = [648.0, 264.0, 800.0, 408.0];
+    const R_HEAD: [f32; 4]        = [256.0, 260.0, 896.0, 668.0];
+    const R_TORSO: [f32; 4]       = [212.0, 540.0, 940.0, 784.0];
+    const R_PAW_LEFT: [f32; 4]    = [310.0, 646.0, 514.0, 784.0];
+    const R_PROP: [f32; 4]        = [436.0, 590.0, 716.0, 824.0];
+    const R_TABLE_FRONT: [f32; 4] = [172.0, 740.0, 980.0, 864.0];
+
     let t = app.time;
-    let breath = (t * 1.9).sin();
-    let sway = (t * 1.35).sin() * 2.4;
+    let breath = (t * 1.65).sin();
+    let sway = (t * 1.25).sin() * 2.8;
+    let ear_tw = if (t % 4.6) < 0.22 { ((t % 4.6) * 28.0).sin() * 4.5 } else { 0.0 };
+    let head_rot = (t * 0.65).sin() * 1.15;
+    let head_dy = breath * 1.8;
 
+    // 1. Background paper with hanging scrolls & teal tablecloth already painted at exact 1152x864
     draw_tex_fit(a.bg_paper, 0.0, 0.0, VW, VH, col(255, 255, 255, 255));
-    // Left blue & right red hanging scroll tassels
-    draw_tex_centered(a.tassel_blue, 74.0, 155.0, 96.0, 276.0, sway, col(255, 255, 255, 255));
-    draw_tex_centered(a.tassel_red, 566.0, 155.0, 96.0, 276.0, -sway * 0.9, col(255, 255, 255, 255));
 
-    // Orange cat torso + ears + breathing head
-    draw_tex_fit(a.cat_torso, 118.0, 146.0 + breath * 1.5, 404.0, 286.0, col(255, 255, 255, 255));
-    let ear_tw = if (t % 4.6) < 0.18 { ((t % 4.6) * 18.0).sin() * 6.0 } else { 0.0 };
-    draw_tex_centered(a.cat_ear_left, 245.0, 118.0 + breath * 2.0, 94.0, 94.0, -ear_tw, col(255, 255, 255, 255));
-    draw_tex_centered(a.cat_ear_right, 395.0, 118.0 + breath * 2.0, 94.0, 94.0, ear_tw * 0.6, col(255, 255, 255, 255));
-    draw_tex_centered(a.cat_head, 320.0, 168.0 + breath * 2.2, 232.0, 200.0, (t * 0.7).sin() * 1.1, col(255, 255, 255, 255));
+    // 2. Twin pendulum scroll tassels anchored at exact cord knots [287, 122] and [864, 122]
+    draw_rig_part(a.tassel_blue, R_TASSEL_BLUE, [287.0, 122.0], 0.0, 0.0, sway, col(255, 255, 255, 255));
+    draw_rig_part(a.tassel_red,  R_TASSEL_RED,  [864.0, 122.0], 0.0, 0.0, -sway * 0.9, col(255, 255, 255, 255));
 
-    // Table front + resting paws
-    draw_tex_fit(a.table_front, 0.0, 316.0, VW, 164.0, col(255, 255, 255, 255));
-    draw_tex_fit(a.cat_paw_left, 174.0, 328.0, 118.0, 108.0, col(255, 255, 255, 255));
+    // 3. Orange cat torso + resting left paw anchored cleanly on the table rim
+    draw_rig_part(a.cat_torso,    R_TORSO,    [576.0, 686.0], 0.0, breath * 0.85, 0.0, col(255, 255, 255, 255));
+    draw_rig_part(a.cat_paw_left, R_PAW_LEFT, [436.0, 738.0], 0.0, breath * 0.45, 0.0, col(255, 255, 255, 255));
 
-    // Active desk prop with smooth slide/fade switch
+    // 4. Ears sitting behind head crown, pivoting at ear roots [442, 354] & [712, 350]
+    draw_rig_part(a.cat_ear_left,  R_EAR_LEFT,  [442.0, 354.0], 0.0, head_dy, head_rot - ear_tw, col(255, 255, 255, 255));
+    draw_rig_part(a.cat_ear_right, R_EAR_RIGHT, [712.0, 350.0], 0.0, head_dy, head_rot + ear_tw * 0.5, col(255, 255, 255, 255));
+
+    // 5. Spherical cat head pivoting at neck/head center [576, 480]
+    draw_rig_part(a.cat_head, R_HEAD, [576.0, 480.0], 0.0, head_dy, head_rot, col(255, 255, 255, 255));
+
+    // 6. Active desk prop in front of cat chest [436, 590, 716, 824]
     let u = app.prop_switch_t;
-    let slide_y = (1.0 - u) * 32.0;
+    let slide_y = (1.0 - u) * 34.0;
     let prop_tex = match app.home_prop {
         HomeProp::Divination => a.prop_compass,
         HomeProp::Tarot => a.prop_tarot,
     };
-    draw_tex_centered(
+    draw_rig_part(
         prop_tex,
-        320.0,
-        398.0 + slide_y,
-        196.0,
-        164.0,
+        R_PROP,
+        [576.0, 707.0],
         0.0,
-        col_a(255, 255, 255, u.clamp(0.15, 1.0)),
+        slide_y,
+        0.0,
+        col_a(255, 255, 255, u.clamp(0.12, 1.0)),
     );
+    // Foreground teal tablecloth mask ONLY during prop-switch emergence (matches cat-rig-25d.js!)
+    if u < 0.99 {
+        draw_rig_part(
+            a.table_front,
+            R_TABLE_FRONT,
+            [576.0, 802.0],
+            0.0,
+            0.0,
+            0.0,
+            col_a(255, 255, 255, (1.0 - u).min(1.0)),
+        );
+    }
 }
 
 fn draw_blue_scroll(app: &App, a: &Assets) {
@@ -535,53 +593,91 @@ fn draw_blue_scroll(app: &App, a: &Assets) {
     if ink > 0.05 {
         let (y, m, d, hr, min, sec) = current_local_datetime();
         const MON_EN: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-        let silver = col_a(228, 236, 248, ink);
-        let title = format!("{y} · {}", MON_EN[(m.clamp(1, 12) - 1) as usize]);
-        draw_text_center(a.font_en, &title, 206.0, 46.0, 28.0, 1.5, silver);
+        const WDAY_EN: [&str; 7] = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+        let silver = col_a(216, 225, 236, ink);
+        let silver_muted = col_a(180, 193, 210, ink);
 
-        // 7-column Gregorian month grid
+        // Arched title nested directly inside the hand-drawn medieval curling ribbon (center x=195.5, y=68)
+        let title = format!("{y} · {}", MON_EN[(m.clamp(1, 12) - 1) as usize]);
+        draw_text_center(a.font_en, &title, 195.5, 65.0, 22.5, 1.4, silver);
+
+        // Left: .blue-left { left: 44px; top: 142px; width: 268px; bottom: 40px }
         let wdays = ["S", "M", "T", "W", "T", "F", "S"];
-        let gx0 = 56.0;
-        let gy0 = 122.0;
-        let cw = 44.0;
-        let ch = 46.0;
+        let gx0 = 44.0;
+        let cw = 268.0 / 7.0; // 38.28px
         for (i, wd) in wdays.iter().enumerate() {
-            draw_text_center(a.font_en, wd, gx0 + i as f32 * cw + 20.0, gy0, 18.0, 1.0, col_a(186, 204, 228, ink));
+            draw_text_center(a.font_en, wd, gx0 + (i as f32 + 0.5) * cw, 142.0, 15.0, 0.3, silver_muted);
+        }
+        // Baroque silver divider lines
+        unsafe {
+            ffi::DrawLineEx(ffi::Vector2 { x: 48.0, y: 166.0 }, ffi::Vector2 { x: 308.0, y: 166.0 }, 1.2, col_a(211, 220, 231, 0.72 * ink));
+            ffi::DrawCircle(178, 166, 3.0, silver);
         }
         let first_wd = weekday_of_solar(y, m, 1) as usize;
         let max_d = days_in_solar_month(y, m) as usize;
+        let ch = 38.0;
         for day in 1..=max_d {
             let slot = first_wd + day - 1;
             let r = slot / 7;
             let c = slot % 7;
-            let cx = gx0 + c as f32 * cw + 20.0;
-            let cy = gy0 + 34.0 + r as f32 * ch;
+            let cx = gx0 + (c as f32 + 0.5) * cw;
+            let cy = 178.0 + r as f32 * ch;
             if day as u8 == d {
-                draw_tex_centered(a.paw_today_stamp, cx, cy + 10.0, 48.0, 48.0, -20.0, col_a(245, 232, 208, ink * 0.92));
-                draw_text_center(a.font_en, &day.to_string(), cx, cy + 1.0, 20.0, 0.5, col_a(28, 42, 68, ink));
+                draw_tex_centered(a.paw_today_stamp, cx, cy + 10.0, 56.0, 56.0, -14.0, col_a(228, 236, 246, ink * 0.92));
+                draw_text_center(a.font_en, &day.to_string(), cx, cy + 1.0, 20.0, 0.4, col_a(20, 36, 62, ink));
             } else {
-                draw_text_center(a.font_en, &day.to_string(), cx, cy + 1.0, 20.0, 0.5, silver);
+                draw_text_center(a.font_en, &day.to_string(), cx, cy + 1.0, 20.0, 0.4, silver);
             }
         }
-
-        // Right-side live astrolabe clock hands
-        let cx = 486.0;
-        let cy = 248.0;
+        // Bottom divider + emblem footer
         unsafe {
-            ffi::DrawCircleLines(cx as i32, cy as i32, 96.0, col_a(210, 224, 244, ink * 0.75));
-            ffi::DrawCircleLines(cx as i32, cy as i32, 74.0, col_a(210, 224, 244, ink * 0.45));
+            ffi::DrawLineEx(ffi::Vector2 { x: 54.0, y: 406.0 }, ffi::Vector2 { x: 302.0, y: 406.0 }, 1.1, col_a(211, 220, 231, 0.68 * ink));
+            ffi::DrawCircle(178, 406, 2.5, silver);
         }
+        let today_wd = weekday_of_solar(y, m, d) as usize;
+        let footer = format!("{:02}:{:02}  ·  {}  ·  {:02}/{:02}", hr, min, WDAY_EN[today_wd % 7], m, d);
+        draw_text_center(a.font_en, &footer, 178.0, 414.0, 15.0, 0.7, silver);
+
+        // Right: .blue-right-dial { left: 350px; top: 176px; width: 192px; height: 192px } -> center (446, 272)
+        let cx = 446.0;
+        let cy = 272.0;
+        unsafe {
+            ffi::DrawCircleLines(cx as i32, cy as i32, 86.0, col_a(216, 225, 236, ink * 0.82));
+            ffi::DrawCircleLines(cx as i32, cy as i32, 78.0, col_a(216, 225, 236, ink * 0.45));
+            ffi::DrawCircleLines(cx as i32, cy as i32, 56.0, col_a(216, 225, 236, ink * 0.35));
+        }
+        // 12 dial hour ticks
+        for i in 0..12 {
+            let ang = (i as f32) * (std::f32::consts::TAU / 12.0) - std::f32::consts::FRAC_PI_2;
+            let r0 = if i % 3 == 0 { 71.0 } else { 75.0 };
+            unsafe {
+                ffi::DrawLineEx(
+                    ffi::Vector2 { x: cx + ang.cos() * r0, y: cy + ang.sin() * r0 },
+                    ffi::Vector2 { x: cx + ang.cos() * 83.0, y: cy + ang.sin() * 83.0 },
+                    if i % 3 == 0 { 2.0 } else { 1.1 },
+                    col_a(216, 225, 236, ink * 0.85),
+                );
+            }
+        }
+        // Weekday cartouche pill inside lower dial
+        unsafe {
+            ffi::DrawRectangleRounded(ffi::Rectangle { x: cx - 22.0, y: cy + 20.0, width: 44.0, height: 17.0 }, 0.5, 4, col_a(19, 37, 64, 0.9 * ink));
+            ffi::DrawRectangleRoundedLinesEx(ffi::Rectangle { x: cx - 22.0, y: cy + 20.0, width: 44.0, height: 17.0 }, 0.5, 4, 1.1, silver);
+        }
+        draw_text_center(a.font_en, WDAY_EN[today_wd % 7], cx, cy + 22.0, 12.5, 0.8, silver);
+
+        // Live clock hands
         let h_ang = ((hr % 12) as f32 + min as f32 / 60.0) * 30.0_f32.to_radians() - std::f32::consts::FRAC_PI_2;
         let m_ang = (min as f32 + sec as f32 / 60.0) * 6.0_f32.to_radians() - std::f32::consts::FRAC_PI_2;
         let s_ang = (sec as f32) * 6.0_f32.to_radians() - std::f32::consts::FRAC_PI_2;
         let c_pt = ffi::Vector2 { x: cx, y: cy };
         unsafe {
-            ffi::DrawLineEx(c_pt, ffi::Vector2 { x: cx + h_ang.cos() * 48.0, y: cy + h_ang.sin() * 48.0 }, 3.8, silver);
-            ffi::DrawLineEx(c_pt, ffi::Vector2 { x: cx + m_ang.cos() * 72.0, y: cy + m_ang.sin() * 72.0 }, 2.6, silver);
-            ffi::DrawLineEx(c_pt, ffi::Vector2 { x: cx + s_ang.cos() * 82.0, y: cy + s_ang.sin() * 82.0 }, 1.4, col_a(246, 214, 134, ink));
-            ffi::DrawCircle(cx as i32, cy as i32, 4.5, silver);
+            ffi::DrawLineEx(c_pt, ffi::Vector2 { x: cx + h_ang.cos() * 40.0, y: cy + h_ang.sin() * 40.0 }, 3.4, silver);
+            ffi::DrawLineEx(c_pt, ffi::Vector2 { x: cx + m_ang.cos() * 62.0, y: cy + m_ang.sin() * 62.0 }, 2.3, silver);
+            ffi::DrawLineEx(c_pt, ffi::Vector2 { x: cx + s_ang.cos() * 68.0, y: cy + s_ang.sin() * 68.0 }, 1.1, col_a(195, 208, 224, ink));
+            ffi::DrawCircle(cx as i32, cy as i32, 4.0, col_a(19, 37, 64, ink));
+            ffi::DrawCircleLines(cx as i32, cy as i32, 4.0, silver);
         }
-        draw_text_center(a.font_en, &format!("{hr:02}:{min:02}:{sec:02}"), cx, 368.0, 22.0, 1.5, silver);
     }
 
     unsafe { ffi::EndScissorMode(); }
@@ -602,19 +698,109 @@ fn draw_red_scroll(app: &App, a: &Assets) {
     draw_tex_fit(a.scroll_red_art, 0.0, 0.0, VW, VH, col_a(255, 255, 255, ink));
 
     if ink > 0.05 {
-        let (y, m, d, hr, _, _) = current_local_datetime();
+        let (y, m, d, hr, min, _) = current_local_datetime();
         let alm = almanac_for_solar(y, m, d, hr);
-        let gold = col_a(244, 214, 146, ink);
-        let gold_soft = col_a(234, 198, 126, ink * 0.9);
+        let gold = col_a(235, 208, 130, ink);
+        let gold_dim = col_a(228, 198, 118, 0.86 * ink);
+        let gold_fill = col_a(223, 192, 106, ink);
+        let red_ink = col_a(158, 41, 28, ink);
+
+        // Outer double gold frame + 4 corner ticks matching ui/index.html SVG
         unsafe {
-            ffi::DrawRectangleLinesEx(ffi::Rectangle { x: 24.0, y: 20.0, width: 592.0, height: 440.0 }, 2.0, col_a(236, 198, 124, ink * 0.65));
+            ffi::DrawRectangleLinesEx(ffi::Rectangle { x: 13.0, y: 13.0, width: 614.0, height: 454.0 }, 2.0, gold_dim);
+            ffi::DrawRectangleLinesEx(ffi::Rectangle { x: 19.0, y: 19.0, width: 602.0, height: 442.0 }, 1.0, col_a(228, 198, 118, 0.52 * ink));
+            // 4 L-brackets
+            ffi::DrawLineEx(ffi::Vector2 { x: 13.0, y: 30.0 }, ffi::Vector2 { x: 30.0, y: 30.0 }, 1.8, gold_dim);
+            ffi::DrawLineEx(ffi::Vector2 { x: 30.0, y: 30.0 }, ffi::Vector2 { x: 30.0, y: 13.0 }, 1.8, gold_dim);
+            ffi::DrawLineEx(ffi::Vector2 { x: 627.0, y: 30.0 }, ffi::Vector2 { x: 610.0, y: 30.0 }, 1.8, gold_dim);
+            ffi::DrawLineEx(ffi::Vector2 { x: 610.0, y: 30.0 }, ffi::Vector2 { x: 610.0, y: 13.0 }, 1.8, gold_dim);
+            ffi::DrawLineEx(ffi::Vector2 { x: 13.0, y: 450.0 }, ffi::Vector2 { x: 30.0, y: 450.0 }, 1.8, gold_dim);
+            ffi::DrawLineEx(ffi::Vector2 { x: 30.0, y: 450.0 }, ffi::Vector2 { x: 30.0, y: 467.0 }, 1.8, gold_dim);
+            ffi::DrawLineEx(ffi::Vector2 { x: 627.0, y: 450.0 }, ffi::Vector2 { x: 610.0, y: 450.0 }, 1.8, gold_dim);
+            ffi::DrawLineEx(ffi::Vector2 { x: 610.0, y: 450.0 }, ffi::Vector2 { x: 610.0, y: 467.0 }, 1.8, gold_dim);
         }
-        draw_text_center(a.font_zh, &format!("公曆 {y} 年 {m} 月 {d} 日"), 320.0, 44.0, 20.0, 1.8, gold_soft);
-        draw_text_center(a.font_zh, &alm.lunar_month_day, 320.0, 92.0, 56.0, 6.0, gold);
-        draw_text_center(a.font_zh, &alm.ganzhi_line, 320.0, 174.0, 22.0, 2.0, gold);
-        draw_text_center(a.font_zh, alm.chong, 320.0, 212.0, 18.0, 2.0, gold_soft);
-        draw_text(a.font_zh, &format!("宜　{}", alm.yi), 78.0, 276.0, 22.0, 1.2, gold);
-        draw_text(a.font_zh, &format!("忌　{}", alm.ji), 78.0, 326.0, 22.0, 1.2, gold_soft);
+
+        // Top-right Ganzhi bar (.red-top-bar: top 28, right 34 -> x <= 606)
+        let parts: Vec<&str> = alm.ganzhi_line.split(" · ").collect();
+        let yr_gz = parts.first().copied().unwrap_or(&alm.ganzhi_line);
+        let md_gz = if parts.len() >= 3 { format!("{} · {}", parts[1], parts[2]) } else { String::new() };
+        let seal_w = 80.0;
+        unsafe {
+            ffi::DrawRectangleRounded(ffi::Rectangle { x: 606.0 - seal_w, y: 30.0, width: seal_w, height: 24.0 }, 0.15, 2, gold_fill);
+        }
+        draw_text_center(a.font_zh, "金匱黃道", 606.0 - seal_w * 0.5, 34.0, 15.0, 1.5, red_ink);
+        let (yw, _) = measure_text(a.font_zh, yr_gz, 24.0, 2.0);
+        draw_text(a.font_zh, yr_gz, 606.0 - seal_w - 12.0 - yw, 28.0, 24.0, 2.0, gold);
+        let (mdw, _) = measure_text(a.font_zh, &md_gz, 20.0, 2.0);
+        draw_text(a.font_zh, &md_gz, 606.0 - mdw, 59.0, 20.0, 2.0, gold);
+
+        // Center-upper Date Hero (.red-date-hero: left 242, top 116, width 242 -> cx = 363, clearing pear blossoms!)
+        let hero_cx = 363.0;
+        // Split lunar_month_day into month tag & big day (last 2 chars)
+        let chars: Vec<char> = alm.lunar_month_day.chars().collect();
+        let split_at = chars.len().saturating_sub(2);
+        let l_mon: String = chars[..split_at].iter().collect();
+        let l_day: String = chars[split_at..].iter().collect();
+        unsafe {
+            ffi::DrawRectangleRounded(ffi::Rectangle { x: hero_cx - 48.0, y: 116.0, width: 96.0, height: 21.0 }, 0.15, 2, gold_fill);
+        }
+        draw_text_center(a.font_zh, &format!("農曆 · {l_mon}"), hero_cx, 119.0, 13.0, 1.2, red_ink);
+        draw_text_center(a.font_zh, &l_day, hero_cx, 144.0, 62.0, 4.0, gold);
+        draw_text_center(a.font_zh, &format!("公曆 {y} 年 {m} 月 {d} 日"), hero_cx, 214.0, 15.0, 1.0, gold);
+        unsafe {
+            ffi::DrawLineEx(ffi::Vector2 { x: 242.0, y: 244.0 }, ffi::Vector2 { x: 484.0, y: 244.0 }, 1.6, col_a(232, 204, 124, 0.56 * ink));
+        }
+
+        // Bottom-center Almanac Rows (.red-almanac-rows: left 222, bottom 42 -> top ~266)
+        let rows_y = [264.0, 304.0, 344.0, 384.0];
+        let shichen_idx = ((hr as usize + 1) / 2) % 12;
+        let rows_data = [
+            ("宜", true, alm.yi),
+            ("忌", true, alm.ji),
+            ("煞", false, alm.chong),
+            ("時", false, "吉時：丑 · 辰 · 午 · 未"),
+        ];
+        for (i, &(chip, is_yin, txt)) in rows_data.iter().enumerate() {
+            let ry = rows_y[i];
+            if is_yin {
+                unsafe {
+                    ffi::DrawRectangleRounded(ffi::Rectangle { x: 222.0, y: ry, width: 25.0, height: 23.0 }, 0.15, 2, gold_fill);
+                }
+                draw_text_center(a.font_zh, chip, 234.5, ry + 3.0, 16.0, 0.0, red_ink);
+            } else {
+                unsafe {
+                    ffi::DrawRectangleLinesEx(ffi::Rectangle { x: 222.0, y: ry, width: 25.0, height: 23.0 }, 1.6, gold);
+                }
+                draw_text_center(a.font_zh, chip, 234.5, ry + 3.0, 15.5, 0.0, gold);
+            }
+            draw_text(a.font_zh, txt, 256.0, ry + 4.0, 14.5, 0.5, gold);
+        }
+
+        // Right Column: Ancient Chinese Water Clock (.red-water-clock: right 26, top 102, w 118 -> cx 555)
+        let wcx = 555.0;
+        unsafe {
+            // Upper drip vessel + lower receiving vessel
+            ffi::DrawRectangleLinesEx(ffi::Rectangle { x: wcx - 26.0, y: 112.0, width: 52.0, height: 34.0 }, 1.5, gold_dim);
+            ffi::DrawLineEx(ffi::Vector2 { x: wcx, y: 146.0 }, ffi::Vector2 { x: wcx, y: 162.0 }, 1.5, gold_dim);
+            // Animated falling golden water drop
+            let drop_phase = (app.time * 0.45).fract();
+            let drop_y = 158.0 + drop_phase * 38.0;
+            let drop_a = if drop_phase < 0.8 { 0.9 } else { (1.0 - drop_phase) * 4.5 };
+            ffi::DrawCircle(wcx as i32, drop_y as i32, 2.5, col_a(240, 212, 134, drop_a * ink));
+            // Lower graduated clepsydra tank
+            ffi::DrawRectangleLinesEx(ffi::Rectangle { x: wcx - 22.0, y: 204.0, width: 44.0, height: 176.0 }, 1.5, gold_dim);
+            // Water fill level proportional to hour of day
+            let fill_ratio = ((hr as f32 * 60.0 + min as f32) / 1440.0).clamp(0.08, 0.95);
+            let fill_h = 170.0 * fill_ratio;
+            ffi::DrawRectangle((wcx - 20.0) as i32, (378.0 - fill_h) as i32, 40, fill_h as i32, col_a(228, 196, 114, 0.28 * ink));
+            ffi::DrawLineEx(ffi::Vector2 { x: wcx - 20.0, y: 378.0 - fill_h }, ffi::Vector2 { x: wcx + 20.0, y: 378.0 - fill_h }, 1.5, gold);
+            // Shichen readout pill at bottom
+            ffi::DrawRectangleRounded(ffi::Rectangle { x: wcx - 42.0, y: 394.0, width: 84.0, height: 24.0 }, 0.15, 2, gold_fill);
+        }
+        let ke = (min / 15) + 1;
+        let ke_str = ["一刻", "二刻", "三刻", "四刻"][(ke.min(4) - 1) as usize];
+        draw_text_center(a.font_zh, &format!("{}時{}", BRANCHES[shichen_idx], ke_str), wcx, 398.0, 15.5, 1.0, red_ink);
+        draw_text_center(a.font_zh, "明堂吉時", wcx, 424.0, 12.5, 1.2, gold_dim);
     }
 
     unsafe { ffi::EndScissorMode(); }
@@ -1191,78 +1377,98 @@ fn draw_luna_card_face(a: &Assets, atlas_idx: u8, cx: f32, cy: f32, w: f32, h: f
 }
 
 fn draw_tarot(app: &App, a: &Assets) {
+    // Exact 8-card arched fan layout & 3 gold slot coordinates matching ui/tarot-hearthstone.js & ui/screen.css!
+    const FAN8: [(f32, f32, f32); 8] = [
+        (142.0, 166.0, -25.5),
+        (186.0, 146.0, -18.0),
+        (234.0, 133.0, -10.5),
+        (286.0, 126.0,  -3.2),
+        (344.0, 126.0,   3.2),
+        (396.0, 133.0,  10.5),
+        (444.0, 146.0,  18.0),
+        (488.0, 166.0,  25.5),
+    ];
+    const SLOTS3: [(f32, f32); 3] = [(222.0, 286.0), (320.0, 286.0), (418.0, 286.0)];
+    const SLOT_W: f32 = 66.0;
+    const SLOT_H: f32 = 127.0;
+
     draw_tex_fit(a.tarot_desk, 0.0, 0.0, VW, VH, col(255, 255, 255, 255));
 
-    // Diegetic Desk Props (Top-Left Hourglass, Left Brass Bell, Right Leather Diary Book)
+    // Diegetic Desk Props matching screen.css lines 1624-1626:
+    // .tarot-hourglass { left: 42; top: 168; w: 44; h: 90 }
+    // .tarot-bell      { left: 34; top: 278; w: 68; h: 68 }
+    // .tarot-book      { right: 34 -> left: 536; top: 256; w: 70; h: 86 }
     let hg_rot = app.tarot_hourglass_spin * 180.0;
-    draw_tex_centered(a.tarot_hourglass, 64.0, 74.0, 62.0, 96.0, hg_rot, col(255, 255, 255, 255));
+    draw_tex_centered(a.tarot_hourglass, 64.0, 213.0, 44.0, 90.0, hg_rot, col(255, 255, 255, 255));
     let bell_rot = (app.tarot_bell_shake * 28.0).sin() * app.tarot_bell_shake * 14.0;
-    draw_tex_centered(a.tarot_bell, 62.0, 266.0, 74.0, 74.0, bell_rot, col(255, 255, 255, 255));
-    let book_glow = if app.tarot_drawn.len() >= 3 { 0.65 + 0.35 * (app.time * 3.0).sin() } else { 0.0 };
+    draw_tex_centered(a.tarot_bell, 68.0, 312.0, 68.0, 68.0, bell_rot, col(255, 255, 255, 255));
+    let book_glow = if app.tarot_drawn.len() >= 3 { 0.68 + 0.32 * (app.time * 3.0).sin() } else { 0.0 };
     if book_glow > 0.05 {
-        draw_silhouette_halo(a.tarot_book, 536.0, 224.0, 88.0, 108.0, book_glow, 1.0);
+        draw_silhouette_halo(a.tarot_book, 536.0, 256.0, 70.0, 86.0, book_glow, 1.0);
     } else {
-        draw_tex_fit(a.tarot_book, 536.0, 224.0, 88.0, 108.0, col(255, 255, 255, 255));
+        draw_tex_fit(a.tarot_book, 536.0, 256.0, 70.0, 86.0, col(255, 255, 255, 255));
     }
 
-    // 8 Physical LUNA P80 Fan Cards (non-focused sit UNDER top cat paws!)
+    // 8 Physical LUNA Fan Cards (58x112, non-focused sit UNDER top cat paws!)
+    let active_cursor = if app.tarot_drawn.len() < 3 && !app.tarot_fan_used[app.tarot_fan_cursor] {
+        Some(app.tarot_fan_cursor)
+    } else {
+        None
+    };
     let draw_fan_card = |i: usize, lifted: bool| {
         if app.tarot_fan_used[i] {
             return;
         }
-        let fi = i as f32 - 3.5;
-        let x = 320.0 + fi * 38.0;
-        let y = 78.0 + fi.abs() * 3.2 - if lifted { 18.0 } else { 0.0 };
-        let rot = if lifted { 0.0 } else { fi * 4.2 };
-        let cw = if lifted { 62.0 } else { 54.0 };
-        let ch = cw * (135.0 / 70.0);
+        let (fx, fy, frot) = FAN8[i];
+        // Hearthstone neighbor parting when a card is hovered
+        let part_x = if let Some(cur) = active_cursor {
+            if !lifted {
+                let d = i as i32 - cur as i32;
+                if d.abs() == 1 { (d as f32) * 8.0 } else if d.abs() == 2 { (d as f32).signum() * 3.5 } else { 0.0 }
+            } else { 0.0 }
+        } else { 0.0 };
+        let x = fx + part_x;
+        let y = if lifted { fy - 28.0 } else { fy };
+        let rot = if lifted { 0.0 } else { frot };
+        let cw = if lifted { 58.0 * 1.24 } else { 58.0 };
+        let ch = if lifted { 112.0 * 1.24 } else { 112.0 };
         if lifted {
-            // Golden hover rim halo
-            for k in 0..6 {
-                let ang = k as f32 * std::f32::consts::TAU / 6.0;
-                draw_tex_centered(a.tarot_back, x + ang.cos() * 4.0, y + ang.sin() * 4.0, cw, ch, rot, col(255, 218, 128, 80));
+            // Soft volumetric Hearthstone golden aura
+            unsafe { ffi::BeginBlendMode(ffi::BlendMode::BLEND_ADDITIVE as i32); }
+            for k in 0..8 {
+                let ang = k as f32 * std::f32::consts::TAU / 8.0;
+                draw_tex_centered(a.tarot_back, x + ang.cos() * 5.0, y + ang.sin() * 5.0, cw + 4.0, ch + 4.0, 0.0, col(255, 198, 64, 55));
             }
+            unsafe { ffi::EndBlendMode(); }
         }
         draw_tex_centered(a.tarot_back, x, y, cw, ch, rot, col(255, 255, 255, 255));
     };
     for i in 0..8 {
-        if i != app.tarot_fan_cursor || app.tarot_drawn.len() >= 3 {
+        if Some(i) != active_cursor {
             draw_fan_card(i, false);
         }
     }
-    // Cat paws resting over upper fan edge
-    draw_tex_fit(a.tarot_paws, 183.0, 0.0, 276.0, 113.0, col(255, 255, 255, 255));
-    // Hovered card lifts cleanly ABOVE paws!
-    if app.tarot_drawn.len() < 3 && !app.tarot_fan_used[app.tarot_fan_cursor] {
-        draw_fan_card(app.tarot_fan_cursor, true);
+    // Cat paws resting over upper fan edge (exact screen.css: left 183.3, top 0, w 275.6, h 113.3)
+    draw_tex_fit(a.tarot_paws, 183.3, 0.0, 275.6, 113.3, col(255, 255, 255, 255));
+    // Hovered card straightens upright & glides cleanly ABOVE paws!
+    if let Some(cur) = active_cursor {
+        draw_fan_card(cur, true);
     }
 
-    // 3 Exact 70:135 Gold Card Slots displaying 100% original LUNA art
+    // 3 Exact 70:135 Gold Card Slots fitting inside the 3 painted frames on tarot-desk-clean.jpg (66x127)
     let spread = &TAROT_SPREADS[app.tarot_spread_idx];
-    let slot_w = 88.0;
-    let slot_h = slot_w * (135.0 / 70.0); // 169.7px
     for s in 0..3 {
-        let sx = 184.0 + s as f32 * 136.0;
-        let sy = 276.0;
-        unsafe {
-            ffi::DrawRectangleLinesEx(
-                ffi::Rectangle { x: sx - slot_w * 0.5, y: sy - slot_h * 0.5, width: slot_w, height: slot_h },
-                1.5,
-                col(236, 200, 124, 145),
-            );
-        }
+        let (sx, sy) = SLOTS3[s];
         if let Some(drawn) = app.tarot_drawn.get(s) {
             let card = &LUNA_DECK[drawn.card_idx];
-            draw_luna_card_face(a, card.atlas_idx, sx, sy, slot_w, slot_h, drawn.reversed, 1.0);
-            let lbl = format!("{} · {}", spread.1[s], card.name);
-            draw_text_center(a.font_zh, &lbl, sx, sy + slot_h * 0.5 + 8.0, 14.0, 0.5, col(246, 224, 174, 240));
+            draw_luna_card_face(a, card.atlas_idx, sx, sy, SLOT_W, SLOT_H, drawn.reversed, 1.0);
         } else {
-            draw_text_center(a.font_zh, spread.1[s], sx, sy - 8.0, 16.0, 1.5, col(236, 200, 124, 165));
+            draw_text_center(a.font_zh, spread.1[s], sx, sy - 7.0, 14.0, 2.0, col(242, 214, 144, 145));
         }
     }
 
-    // Spread caption below slots
-    draw_text_center(a.font_zh, spread.0, 320.0, 412.0, 17.0, 2.0, col(244, 218, 158, 225));
+    // Spread caption below the painted gold star ornament (screen.css: top 382px)
+    draw_text_center(a.font_zh, spread.0, 320.0, 382.0, 13.5, 3.0, col(242, 218, 156, 220));
 
     // Parabolic 3D-flip flight animation
     if app.tarot_flight.active {
@@ -1270,10 +1476,10 @@ fn draw_tarot(app: &App, a: &Assets) {
         let u = f.t.clamp(0.0, 1.0);
         let ease = 1.0 - (1.0 - u).powi(3);
         let x = f.start_x + (f.end_x - f.start_x) * ease;
-        let y = f.start_y + (f.end_y - f.start_y) * ease - (u * std::f32::consts::PI).sin() * 52.0;
+        let y = f.start_y + (f.end_y - f.start_y) * ease - (u * std::f32::consts::PI).sin() * 48.0;
         let flip_cos = (u * std::f32::consts::PI).cos();
-        let w = (slot_w * flip_cos.abs()).max(4.0);
-        let h = slot_h;
+        let w = (SLOT_W * flip_cos.abs()).max(4.0);
+        let h = SLOT_H;
         if u < 0.5 {
             draw_tex_centered(a.tarot_back, x, y, w, h, 0.0, col(255, 255, 255, 255));
         } else {

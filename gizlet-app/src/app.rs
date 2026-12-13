@@ -734,10 +734,13 @@ impl App {
         let card_idx = self.tarot_fan_pool[fan_idx];
         let reversed = self.rand_f32() < 0.30;
         let slot_idx = self.tarot_drawn.len();
-        let start_x = 175.0 + fan_idx as f32 * 41.0;
-        let start_y = 95.0;
-        let end_x = 184.0 + slot_idx as f32 * 136.0;
-        let end_y = 266.0;
+        const FAN_POS: [(f32, f32); 8] = [
+            (142.0, 138.0), (186.0, 118.0), (234.0, 105.0), (286.0, 98.0),
+            (344.0, 98.0),  (396.0, 105.0), (444.0, 118.0), (488.0, 138.0),
+        ];
+        let (start_x, start_y) = FAN_POS[fan_idx.min(7)];
+        let end_x = 222.0 + slot_idx as f32 * 98.0;
+        let end_y = 286.0;
         self.tarot_flight = TarotFlight {
             active: true,
             t: 0.0,
