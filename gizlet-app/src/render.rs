@@ -325,6 +325,7 @@ fn collect_codepoints() -> Vec<i32> {
         add_str(sb.sub, &mut set);
         add_str(sb.poem, &mut set);
     }
+    crate::bazi_explain::collect_explain_chars(&mut set);
     set.into_iter().collect()
 }
 
@@ -2019,13 +2020,65 @@ fn draw_bazi_chart(app: &App, a: &Assets) {
         }
     }
 
-    // Bottom info bar (y = 446..476): concise left node explanation + element-style fading R36S button hints on right!
-    let desc = app.bazi_node_description();
-    let short_desc: String = desc.chars().take(24).collect();
+    // Bottom info bar (y = 446..476): concise left summary + element-style fading R36S button hints on right!
+    let info = crate::bazi_explain::explain_bazi_cell(d, app.bazi_fold, app.bazi_spread, app.bazi_chart_idx);
+    let short_desc: String = format!("{} · {}", info.title, info.role).chars().take(23).collect();
     draw_text(a.font_zh_sm, &short_desc, 22.0, 450.0, 14.5, 0.4, col_a(28, 23, 18, 0.92 * w2));
 
+    // Plain-language woodblock Xuan-paper explanation popup (press A on any cell across all 3 folds!)
+    if app.bazi_popup_t > 0.01 {
+        let pa = app.bazi_popup_t;
+        let px = 42.0_f32;
+        let py = 46.0_f32;
+        let pw = 556.0_f32;
+        let ph = 382.0_f32;
+        unsafe {
+            ffi::DrawRectangle(0, 0, VW as i32, VH as i32, col_a(18, 14, 10, 0.48 * pa));
+            // Aged Xuan-paper card + crisp double woodblock ink border
+            ffi::DrawRectangle(px as i32, py as i32, pw as i32, ph as i32, col_a(236, 223, 194, pa));
+            ffi::DrawRectangleLinesEx(ffi::Rectangle { x: px, y: py, width: pw, height: ph }, 2.2, col_a(24, 19, 15, pa));
+            ffi::DrawRectangleLinesEx(ffi::Rectangle { x: px + 4.0, y: py + 4.0, width: pw - 8.0, height: ph - 8.0 }, 1.0, col_a(24, 19, 15, 0.55 * pa));
+        }
+        // Header: Cell title + subtitle
+        draw_text(a.font_zh, &info.title, px + 22.0, py + 18.0, 22.0, 1.0, col_a(18, 14, 10, pa));
+        draw_text(a.font_zh_sm, &info.subtitle, px + 22.0, py + 46.0, 15.0, 0.6, col_a(118, 42, 24, pa));
+        unsafe {
+            ffi::DrawLineEx(
+                ffi::Vector2 { x: px + 20.0, y: py + 70.0 },
+                ffi::Vector2 { x: px + pw - 20.0, y: py + 70.0 },
+                1.2,
+                col_a(24, 19, 15, 0.45 * pa),
+            );
+        }
+
+        let mut cy = py + 82.0;
+        let body_w = pw - 44.0;
+        let sections = [
+            ("這格看什麼", true, info.role.as_str()),
+            ("白話釋義", true, info.meaning.as_str()),
+            ("行事建議", false, info.advice.as_str()),
+        ];
+        for (tag, filled, body) in sections {
+            let tag_w = if tag.chars().count() > 4 { 88.0 } else { 74.0 };
+            unsafe {
+                if filled {
+                    ffi::DrawRectangle(px as i32 + 22, cy as i32, tag_w as i32, 21, col_a(26, 21, 16, pa));
+                } else {
+                    ffi::DrawRectangleLinesEx(ffi::Rectangle { x: px + 22.0, y: cy, width: tag_w, height: 21.0 }, 1.3, col_a(118, 42, 24, pa));
+                }
+            }
+            let tag_col = if filled { col_a(238, 224, 194, pa) } else { col_a(118, 42, 24, pa) };
+            draw_text_center(a.font_zh_sm, tag, px + 22.0 + tag_w * 0.5, cy + 3.0, 14.0, 0.6, tag_col);
+            cy += 27.0;
+            cy = draw_text_wrapped(a.font_zh_sm, body, px + 22.0, cy, body_w, 16.0, 0.5, 23.0, col_a(24, 19, 15, pa));
+            cy += 12.0;
+        }
+        // Subtle footer inside popup card
+        draw_text_center(a.font_zh_sm, "方向鍵 切換鄰格  ·  A / B 關閉詳解", px + pw * 0.5, py + ph - 26.0, 13.5, 0.6, col_a(74, 62, 48, 0.85 * pa));
+    }
+
     let ha = app.hud_hint_alpha * w2;
-    if ha > 0.02 {
+    if ha > 0.02 && app.bazi_popup_t < 0.25 {
         let cy_h = 458.0;
         let mut rx = 620.0;
         rx = draw_hud_item_face(a, rx, cy_h, "B", "撥輪", ha, app.hud_b_down, true);
@@ -2033,6 +2086,7 @@ fn draw_bazi_chart(app: &App, a: &Assets) {
             rx = draw_hud_item_face(a, rx, cy_h, "X", "換五柱", ha, app.hud_x_down, true);
         }
         rx = draw_hud_item_shoulder_pair(a, rx, cy_h, "翻折", ha, app.hud_l1_down, app.hud_r1_down, true);
+        rx = draw_hud_item_face(a, rx, cy_h, "A", "釋義", ha, app.hud_a_down, true);
         let _ = draw_hud_item_dpad(a, rx, cy_h, "閱覽", ha, app.hud_dpad_dir, true);
     }
 }

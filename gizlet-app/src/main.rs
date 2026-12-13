@@ -1,6 +1,7 @@
 //! Cat Calendar (喵曆) — Native Rust + raylib 6.0 Gizlet OS Application.
 
 mod app;
+mod bazi_explain;
 mod catanim;
 mod divination_data;
 mod input;

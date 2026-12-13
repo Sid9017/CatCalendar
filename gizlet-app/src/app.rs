@@ -253,6 +253,8 @@ pub struct App {
     pub bazi_fold: usize,
     pub bazi_spread: usize,
     pub bazi_chart_idx: usize,
+    pub bazi_popup_open: bool,
+    pub bazi_popup_t: f32,
     pub bazi_cached: BaziChart,
     pub bazi_a_hold: bool,
     pub bazi_a_time: f32,
@@ -393,6 +395,8 @@ impl App {
             bazi_fold: 0,
             bazi_spread: 0,
             bazi_chart_idx: 0,
+            bazi_popup_open: false,
+            bazi_popup_t: 0.0,
             bazi_cached,
             bazi_a_hold: false,
             bazi_a_time: 0.0,
@@ -1550,18 +1554,35 @@ impl App {
 
             Screen::BaziChart => {
                 self.bazi_chart_t = (self.bazi_chart_t + dt / 0.85).min(1.0);
+                let pop_target = if self.bazi_popup_open { 1.0 } else { 0.0 };
+                self.bazi_popup_t += (pop_target - self.bazi_popup_t).clamp(-dt / 0.22, dt / 0.22);
+
                 if ctrl.pressed(Button::B) {
+                    if self.bazi_popup_open {
+                        self.bazi_popup_open = false;
+                        sfx.play(Sfx::Tick);
+                        return;
+                    }
+                    self.bazi_popup_open = false;
+                    self.bazi_popup_t = 0.0;
                     self.enter_bazi_wheel();
                     self.bazi_unroll_t = 1.0;
                     sfx.play(Sfx::Tick);
                     return;
                 }
+                if ctrl.pressed(Button::A) {
+                    self.bazi_popup_open = !self.bazi_popup_open;
+                    sfx.play(if self.bazi_popup_open { Sfx::Card } else { Sfx::Tick });
+                    return;
+                }
                 if ctrl.pressed(Button::L1) {
+                    self.bazi_popup_open = false;
                     self.bazi_fold = (self.bazi_fold + 2) % 3;
                     self.bazi_chart_idx = 0;
                     self.bazi_chart_t = 0.0;
                     sfx.play(Sfx::Tick);
                 } else if ctrl.pressed(Button::R1) {
+                    self.bazi_popup_open = false;
                     self.bazi_fold = (self.bazi_fold + 1) % 3;
                     self.bazi_chart_idx = 0;
                     self.bazi_chart_t = 0.0;
