@@ -793,21 +793,17 @@ impl App {
                 if self.prop_switch_t < 1.0 {
                     self.prop_switch_t = (self.prop_switch_t + dt * 3.8).min(1.0);
                 }
-                if ctrl.pressed(Button::L2) {
+                if ctrl.pressed(Button::L1) || ctrl.pressed(Button::L2) {
                     self.screen = Screen::BlueScroll;
                     self.scroll_open_t = 0.0;
                     self.scroll_ink_t = 0.0;
                     sfx.play(Sfx::Card);
-                } else if ctrl.pressed(Button::R2) {
+                } else if ctrl.pressed(Button::R1) || ctrl.pressed(Button::R2) {
                     self.screen = Screen::RedScroll;
                     self.scroll_open_t = 0.0;
                     self.scroll_ink_t = 0.0;
                     sfx.play(Sfx::Card);
-                } else if ctrl.pressed(Button::L1)
-                    || ctrl.pressed(Button::R1)
-                    || ctrl.pressed(Button::Left)
-                    || ctrl.pressed(Button::Right)
-                {
+                } else if ctrl.pressed(Button::Left) || ctrl.pressed(Button::Right) {
                     self.home_prop = match self.home_prop {
                         HomeProp::Divination => HomeProp::Tarot,
                         HomeProp::Tarot => HomeProp::Divination,
@@ -830,8 +826,8 @@ impl App {
                     self.scroll_ink_t = (self.scroll_ink_t + dt / 0.78).min(1.0);
                 }
                 if ctrl.pressed(Button::B)
-                    || (self.screen == Screen::BlueScroll && ctrl.pressed(Button::L2))
-                    || (self.screen == Screen::RedScroll && ctrl.pressed(Button::R2))
+                    || (self.screen == Screen::BlueScroll && (ctrl.pressed(Button::L1) || ctrl.pressed(Button::L2)))
+                    || (self.screen == Screen::RedScroll && (ctrl.pressed(Button::R1) || ctrl.pressed(Button::R2)))
                 {
                     self.screen = Screen::Home;
                     sfx.play(Sfx::Card);
@@ -1080,12 +1076,8 @@ impl App {
                         moved = true;
                     }
                 }
-                if moved || ctrl.pressed(Button::A) {
-                    if moved { sfx.play(Sfx::Tick); }
-                    if ctrl.pressed(Button::A) || moved {
-                        let desc = self.bazi_node_description();
-                        self.show_explain(desc);
-                    }
+                if moved {
+                    sfx.play(Sfx::Tick);
                 }
             }
 
@@ -1103,13 +1095,17 @@ impl App {
                     sfx.play(Sfx::Tick);
                     return;
                 }
-                if ctrl.pressed(Button::X) {
+                if ctrl.pressed(Button::X) || ctrl.pressed(Button::L1) || ctrl.pressed(Button::R1) {
                     self.liuyao_sub = match self.liuyao_sub {
                         LiuyaoSub::Turtle => LiuyaoSub::Shengbei,
                         LiuyaoSub::Shengbei => LiuyaoSub::Turtle,
                     };
                     self.bei_charging = false;
                     self.bei_charge = 0.0;
+                    match self.liuyao_sub {
+                        LiuyaoSub::Turtle => self.show_explain("龜殼搖錢：搖動左搖桿或按住 A 搖卦 · L1/R1/X 切聖杯"),
+                        LiuyaoSub::Shengbei => self.show_explain("拋擲聖杯：下拉搖桿或按住 A 蓄力鬆開 · L1/R1/X 切龜殼"),
+                    }
                     sfx.play(Sfx::Tick);
                 }
                 if ctrl.pressed(Button::Y) {
@@ -1424,7 +1420,7 @@ impl App {
         }
     }
 
-    fn bazi_node_description(&self) -> String {
+    pub fn bazi_node_description(&self) -> String {
         let d = &self.bazi_cached;
         match self.bazi_fold {
             0 => match self.bazi_chart_idx {

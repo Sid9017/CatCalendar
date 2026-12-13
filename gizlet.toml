@@ -48,20 +48,10 @@ actions = { zh-CN = "重置生辰 / 清桌重起 / 塔罗洗牌" }
 
 [[controls]]
 button = "l"
-action = "Previous prop or Bazi fold"
-actions = { zh-CN = "切换道具 / 上一折" }
+action = "Blue Gregorian scroll / Previous Bazi fold / Switch Liuyao"
+actions = { zh-CN = "拉出星空公历 / 上一折 / 切换六爻圣杯" }
 
 [[controls]]
 button = "r"
-action = "Next prop or Bazi fold"
-actions = { zh-CN = "切换道具 / 下一折" }
-
-[[controls]]
-button = "l2"
-action = "Pull Blue Gregorian scroll"
-actions = { zh-CN = "拉出星空公历卷轴" }
-
-[[controls]]
-button = "r2"
-action = "Pull Red Lunar almanac scroll"
-actions = { zh-CN = "拉出梨花黄历卷轴" }
+action = "Red Lunar scroll / Next Bazi fold / Switch Liuyao"
+actions = { zh-CN = "拉出梨花黄历 / 下一折 / 切换六爻圣杯" }

@@ -17,6 +17,7 @@ const VH: f32 = 480.0;
 
 pub struct Assets {
     pub font_zh: ffi::Font,
+    pub font_zh_sm: ffi::Font,
     pub font_en: ffi::Font,
     // Home 2.5D rig
     pub bg_paper: ffi::Texture2D,
@@ -38,6 +39,7 @@ pub struct Assets {
     pub paw_today_stamp: ffi::Texture2D,
     pub scroll_red_plain: ffi::Texture2D,
     pub scroll_red_art: ffi::Texture2D,
+    pub lucky_cat_sheet: ffi::Texture2D,
     // Chinese Divination
     pub hub_bg: ffi::Texture2D,
     pub hub_prop_bazi: ffi::Texture2D,
@@ -95,7 +97,7 @@ fn collect_codepoints() -> Vec<i32> {
         "公曆選擇年份月份日期時辰",
         "塔羅牌陣現況阻力指引過去現在未來心意阻礙走向正位逆位沙漏倒轉七十八張已重新洗勻切換典籍翻閱解讀",
         "宜忌沖煞東南西北鼠牛虎兔龍蛇馬羊猴雞狗豬祭祀祈福求嗣開光出行嫁娶納采訂盟開市立券修造動土栽種納畜安床會親友沐浴裁衣冠笄移徙交易掛匾納財齋醮解除掃舍安葬破土伐木作梁詞訟遠行掘井開倉出貨財置產針灸造橋入宅安門修墳行喪作灶",
-        "儀政秘諭音餘納七四次節氣值神喵曆暦歲匱黃道堂刻吉",
+        "儀政秘諭音餘納七四次節氣值神喵曆暦歲匱黃道堂刻吉欄編微調呼滾輪退換覽鍵方向短長按停秒留自±拋輯錢住切力蓄鬆開拉翻折",
         "·・，。：；！？「」（）《》○×／—…　ＡＢＸＹＬＲ１２"
     );
     add_str(static_corpus, &mut set);
@@ -151,22 +153,30 @@ impl Assets {
         let mut cps = collect_codepoints();
         let zh_path = root.join("fonts/huiwen-mincho.ttf");
         let zh_c = CString::new(zh_path.to_string_lossy().as_bytes()).unwrap();
-        let font_zh = unsafe {
-            let f = ffi::LoadFontEx(zh_c.as_ptr(), 36, cps.as_mut_ptr(), cps.len() as i32);
-            if f.texture.id != 0 {
-                ffi::SetTextureFilter(f.texture, ffi::TextureFilter::TEXTURE_FILTER_BILINEAR as i32);
-                f
-            } else {
-                ffi::GetFontDefault()
+        let load_zh_size = |px: i32, cps: &mut [i32]| -> ffi::Font {
+            unsafe {
+                let mut f = ffi::LoadFontEx(zh_c.as_ptr(), px, cps.as_mut_ptr(), cps.len() as i32);
+                if f.texture.id != 0 {
+                    ffi::GenTextureMipmaps(&mut f.texture);
+                    ffi::SetTextureFilter(f.texture, ffi::TextureFilter::TEXTURE_FILTER_TRILINEAR as i32);
+                    f
+                } else {
+                    ffi::GetFontDefault()
+                }
             }
         };
+        let font_zh = load_zh_size(44, &mut cps);
+        let font_zh_sm = load_zh_size(22, &mut cps);
 
+        let mut en_cps: Vec<i32> = (0x20..=0x7E).collect();
+        en_cps.extend_from_slice(&[0x00B7, 0x2022, 0x00D7, 0x2014]); // · • × —
         let en_path = root.join("fonts/grenze-gotisch.ttf");
         let en_c = CString::new(en_path.to_string_lossy().as_bytes()).unwrap();
         let font_en = unsafe {
-            let f = ffi::LoadFontEx(en_c.as_ptr(), 36, std::ptr::null_mut(), 95);
+            let mut f = ffi::LoadFontEx(en_c.as_ptr(), 48, en_cps.as_mut_ptr(), en_cps.len() as i32);
             if f.texture.id != 0 {
-                ffi::SetTextureFilter(f.texture, ffi::TextureFilter::TEXTURE_FILTER_BILINEAR as i32);
+                ffi::GenTextureMipmaps(&mut f.texture);
+                ffi::SetTextureFilter(f.texture, ffi::TextureFilter::TEXTURE_FILTER_TRILINEAR as i32);
                 f
             } else {
                 font_zh
@@ -175,6 +185,7 @@ impl Assets {
 
         Self {
             font_zh,
+            font_zh_sm,
             font_en,
             bg_paper: load_tex(root, "images/rig/bg-paper.jpg"),
             table_front: load_tex(root, "images/rig/table-front.png"),
@@ -194,6 +205,7 @@ impl Assets {
             paw_today_stamp: load_tex(root, "images/paw-today-stamp.png"),
             scroll_red_plain: load_tex(root, "images/scroll-red-plain.jpg"),
             scroll_red_art: load_tex(root, "images/scroll-red-pearblossom.jpg"),
+            lucky_cat_sheet: load_tex(root, "images/lucky-cat-sheet.png"),
             hub_bg: load_tex(root, "images/mingpan/scene-divination-hub.jpg"),
             hub_prop_bazi: load_tex(root, "images/mingpan/hub-prop-bazi.png"),
             hub_prop_shell: load_tex(root, "images/mingpan/hub-prop-shell.png"),
@@ -496,11 +508,11 @@ pub fn draw_app(app: &App, a: &Assets) {
             ffi::DrawRectangle(16, 446, 608, 28, col_a(14, 24, 28, 0.88 * alpha));
         }
         draw_text_center(
-            a.font_zh,
+            a.font_zh_sm,
             &app.explain_msg,
             320.0,
-            453.0,
-            14.0,
+            452.0,
+            15.5,
             0.6,
             col_a(243, 230, 202, alpha),
         );
@@ -594,90 +606,182 @@ fn draw_blue_scroll(app: &App, a: &Assets) {
         let (y, m, d, hr, min, sec) = current_local_datetime();
         const MON_EN: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
         const WDAY_EN: [&str; 7] = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-        let silver = col_a(216, 225, 236, ink);
-        let silver_muted = col_a(180, 193, 210, ink);
+        const ROMAN_12: [&str; 12] = ["XII", "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X", "XI"];
+        let silver = col_a(222, 232, 244, ink);
+        let silver_muted = col_a(188, 202, 220, ink);
+        let navy = col_a(16, 32, 56, 0.94 * ink);
 
-        // Arched title nested directly inside the hand-drawn medieval curling ribbon (center x=195.5, y=68)
+        // Arched Gothic Title following exact quadratic Bezier medieval ribbon M 120.5,90.7 Q 195.5,62.9 270.5,90.7
         let title = format!("{y} · {}", MON_EN[(m.clamp(1, 12) - 1) as usize]);
-        draw_text_center(a.font_en, &title, 195.5, 65.0, 22.5, 1.4, silver);
+        let chars: Vec<char> = title.chars().collect();
+        let n = chars.len().max(1) as f32;
+        let mut buf = [0u8; 4];
+        for (idx, ch) in chars.iter().enumerate() {
+            let u = 0.14 + 0.72 * ((idx as f32 + 0.5) / n);
+            let inv = 1.0 - u;
+            let px = inv * inv * 120.5 + 2.0 * inv * u * 195.5 + u * u * 270.5;
+            let py = inv * inv * 91.0 + 2.0 * inv * u * 63.0 + u * u * 91.0;
+            let dx = 2.0 * inv * (195.5 - 120.5) + 2.0 * u * (270.5 - 195.5);
+            let dy = 2.0 * inv * (63.0 - 91.0) + 2.0 * u * (91.0 - 63.0);
+            let rot = dy.atan2(dx).to_degrees();
+            let s: &str = ch.encode_utf8(&mut buf);
+            let Ok(cs) = CString::new(s) else { continue };
+            let (tw, th) = measure_text(a.font_en, s, 28.0, 1.0);
+            unsafe {
+                ffi::DrawTextPro(
+                    a.font_en,
+                    cs.as_ptr(),
+                    ffi::Vector2 { x: px, y: py - 5.0 },
+                    ffi::Vector2 { x: tw * 0.5, y: th * 0.5 },
+                    rot,
+                    28.0,
+                    1.0,
+                    silver,
+                );
+            }
+        }
 
-        // Left: .blue-left { left: 44px; top: 142px; width: 268px; bottom: 40px }
+        // Left: .blue-left { left: 44px; top: 140px; width: 268px; bottom: 38px } — enlarged crisp Grenze Gotisch!
         let wdays = ["S", "M", "T", "W", "T", "F", "S"];
         let gx0 = 44.0;
         let cw = 268.0 / 7.0; // 38.28px
         for (i, wd) in wdays.iter().enumerate() {
-            draw_text_center(a.font_en, wd, gx0 + (i as f32 + 0.5) * cw, 142.0, 15.0, 0.3, silver_muted);
+            draw_text_center(a.font_en, wd, gx0 + (i as f32 + 0.5) * cw, 138.0, 20.0, 0.4, silver_muted);
         }
-        // Baroque silver divider lines
+        // Baroque top silver divider with center diamond
         unsafe {
-            ffi::DrawLineEx(ffi::Vector2 { x: 48.0, y: 166.0 }, ffi::Vector2 { x: 308.0, y: 166.0 }, 1.2, col_a(211, 220, 231, 0.72 * ink));
-            ffi::DrawCircle(178, 166, 3.0, silver);
+            ffi::DrawLineEx(ffi::Vector2 { x: 48.0, y: 165.0 }, ffi::Vector2 { x: 308.0, y: 165.0 }, 1.4, col_a(216, 226, 238, 0.78 * ink));
+            ffi::DrawPoly(ffi::Vector2 { x: 178.0, y: 165.0 }, 4, 4.2, 0.0, silver);
+            ffi::DrawCircle(130, 165, 1.6, silver_muted);
+            ffi::DrawCircle(226, 165, 1.6, silver_muted);
         }
         let first_wd = weekday_of_solar(y, m, 1) as usize;
         let max_d = days_in_solar_month(y, m) as usize;
-        let ch = 38.0;
+        let ch = 39.0;
         for day in 1..=max_d {
             let slot = first_wd + day - 1;
             let r = slot / 7;
             let c = slot % 7;
             let cx = gx0 + (c as f32 + 0.5) * cw;
-            let cy = 178.0 + r as f32 * ch;
+            let cy = 175.0 + r as f32 * ch;
             if day as u8 == d {
-                draw_tex_centered(a.paw_today_stamp, cx, cy + 10.0, 56.0, 56.0, -14.0, col_a(228, 236, 246, ink * 0.92));
-                draw_text_center(a.font_en, &day.to_string(), cx, cy + 1.0, 20.0, 0.4, col_a(20, 36, 62, ink));
+                draw_tex_centered(a.paw_today_stamp, cx, cy + 13.0, 62.0, 62.0, -14.0, col_a(232, 240, 248, ink * 0.94));
+                draw_text_center(a.font_en, &day.to_string(), cx, cy + 1.0, 26.0, 0.4, col_a(18, 34, 60, ink));
             } else {
-                draw_text_center(a.font_en, &day.to_string(), cx, cy + 1.0, 20.0, 0.4, silver);
+                draw_text_center(a.font_en, &day.to_string(), cx, cy + 1.0, 26.0, 0.4, silver);
             }
         }
-        // Bottom divider + emblem footer
+        // Bottom baroque divider + emblem footer
         unsafe {
-            ffi::DrawLineEx(ffi::Vector2 { x: 54.0, y: 406.0 }, ffi::Vector2 { x: 302.0, y: 406.0 }, 1.1, col_a(211, 220, 231, 0.68 * ink));
-            ffi::DrawCircle(178, 406, 2.5, silver);
+            ffi::DrawLineEx(ffi::Vector2 { x: 54.0, y: 406.0 }, ffi::Vector2 { x: 302.0, y: 406.0 }, 1.3, col_a(216, 226, 238, 0.72 * ink));
+            ffi::DrawPoly(ffi::Vector2 { x: 178.0, y: 406.0 }, 4, 3.8, 0.0, silver);
         }
         let today_wd = weekday_of_solar(y, m, d) as usize;
-        let footer = format!("{:02}:{:02}  ·  {}  ·  {:02}/{:02}", hr, min, WDAY_EN[today_wd % 7], m, d);
-        draw_text_center(a.font_en, &footer, 178.0, 414.0, 15.0, 0.7, silver);
+        let month_roman = ROMAN_12[(m as usize) % 12];
+        let footer = format!("{}  ·  {}  ·  {:02}:{:02}", month_roman, WDAY_EN[today_wd % 7], hr, min);
+        draw_text_center(a.font_en, &footer, 178.0, 412.0, 20.0, 0.8, silver);
 
-        // Right: .blue-right-dial { left: 350px; top: 176px; width: 192px; height: 192px } -> center (446, 272)
+        // Right: Full Ornate Astrolabe Clock centered inside Baroque Wreath (cx=446, cy=272, 0.8x of 240x240 SVG)
         let cx = 446.0;
         let cy = 272.0;
+        let s = 0.8;
         unsafe {
-            ffi::DrawCircleLines(cx as i32, cy as i32, 86.0, col_a(216, 225, 236, ink * 0.82));
-            ffi::DrawCircleLines(cx as i32, cy as i32, 78.0, col_a(216, 225, 236, ink * 0.45));
-            ffi::DrawCircleLines(cx as i32, cy as i32, 56.0, col_a(216, 225, 236, ink * 0.35));
+            // Top fleur-de-lis finial
+            ffi::DrawPoly(ffi::Vector2 { x: cx, y: cy - 114.0 * s }, 4, 4.8, 0.0, silver);
+            // 5 concentric silver dial rings matching cat-calendar.js
+            ffi::DrawCircleLines(cx as i32, cy as i32, 112.0 * s, col_a(220, 230, 242, 0.92 * ink));
+            ffi::DrawCircleLines(cx as i32, cy as i32, 106.0 * s, col_a(216, 226, 238, 0.58 * ink));
+            ffi::DrawCircleLines(cx as i32, cy as i32, 85.0 * s, col_a(216, 226, 238, 0.52 * ink));
+            ffi::DrawCircleLines(cx as i32, cy as i32, 65.0 * s, col_a(220, 230, 242, 0.86 * ink));
+            ffi::DrawCircleLines(cx as i32, cy as i32, 60.0 * s, col_a(216, 226, 238, 0.36 * ink));
         }
-        // 12 dial hour ticks
-        for i in 0..12 {
-            let ang = (i as f32) * (std::f32::consts::TAU / 12.0) - std::f32::consts::FRAC_PI_2;
-            let r0 = if i % 3 == 0 { 71.0 } else { 75.0 };
+        // 60 minute/hour ticks + 12 sector dividers + 12 Roman numerals
+        for m_i in 0..60 {
+            let ta = (m_i as f32 * 6.0 - 90.0).to_radians();
+            let is_hr = m_i % 5 == 0;
+            let r0 = if is_hr { 99.0 * s } else { 102.5 * s };
+            let r1 = 106.0 * s;
             unsafe {
                 ffi::DrawLineEx(
-                    ffi::Vector2 { x: cx + ang.cos() * r0, y: cy + ang.sin() * r0 },
-                    ffi::Vector2 { x: cx + ang.cos() * 83.0, y: cy + ang.sin() * 83.0 },
-                    if i % 3 == 0 { 2.0 } else { 1.1 },
-                    col_a(216, 225, 236, ink * 0.85),
+                    ffi::Vector2 { x: cx + ta.cos() * r0, y: cy + ta.sin() * r0 },
+                    ffi::Vector2 { x: cx + ta.cos() * r1, y: cy + ta.sin() * r1 },
+                    if is_hr { 1.7 } else { 0.85 },
+                    col_a(220, 230, 242, (if is_hr { 0.92 } else { 0.48 }) * ink),
                 );
             }
         }
-        // Weekday cartouche pill inside lower dial
-        unsafe {
-            ffi::DrawRectangleRounded(ffi::Rectangle { x: cx - 22.0, y: cy + 20.0, width: 44.0, height: 17.0 }, 0.5, 4, col_a(19, 37, 64, 0.9 * ink));
-            ffi::DrawRectangleRoundedLinesEx(ffi::Rectangle { x: cx - 22.0, y: cy + 20.0, width: 44.0, height: 17.0 }, 0.5, 4, 1.1, silver);
+        for i in 0..12 {
+            let b_ang = ((i as f32 * 30.0 - 15.0) - 90.0).to_radians();
+            unsafe {
+                ffi::DrawLineEx(
+                    ffi::Vector2 { x: cx + b_ang.cos() * (85.0 * s), y: cy + b_ang.sin() * (85.0 * s) },
+                    ffi::Vector2 { x: cx + b_ang.cos() * (100.0 * s), y: cy + b_ang.sin() * (100.0 * s) },
+                    0.8,
+                    col_a(216, 226, 238, 0.42 * ink),
+                );
+            }
+            let a_ang = (i as f32 * 30.0 - 90.0).to_radians();
+            let rx = cx + a_ang.cos() * (75.0 * s);
+            let ry = cy + a_ang.sin() * (75.0 * s);
+            let rsz = if i % 3 == 0 { 16.0 } else { 13.5 };
+            draw_text_center(a.font_en, ROMAN_12[i], rx, ry - rsz * 0.46, rsz, 0.2, silver);
         }
-        draw_text_center(a.font_en, WDAY_EN[today_wd % 7], cx, cy + 22.0, 12.5, 0.8, silver);
 
-        // Live clock hands
+        // Moon Phase Aperture dome in upper inner dial
+        let my = cy - 25.0;
+        unsafe {
+            ffi::DrawCircleSector(ffi::Vector2 { x: cx, y: cy - 12.0 }, 27.0, 180.0, 360.0, 24, navy);
+            ffi::DrawCircleSectorLines(ffi::Vector2 { x: cx, y: cy - 12.0 }, 27.0, 180.0, 360.0, 24, silver);
+            ffi::DrawLineEx(ffi::Vector2 { x: cx - 27.0, y: cy - 12.0 }, ffi::Vector2 { x: cx + 27.0, y: cy - 12.0 }, 1.2, silver);
+            // Tiny aperture stars
+            ffi::DrawCircle((cx - 17.0) as i32, (my + 5.0) as i32, 1.1, silver);
+            ffi::DrawCircle((cx - 11.0) as i32, (my - 3.0) as i32, 1.3, silver);
+            ffi::DrawCircle((cx + 13.0) as i32, (my - 2.0) as i32, 1.2, silver);
+            ffi::DrawCircle((cx + 18.0) as i32, (my + 5.0) as i32, 1.0, silver);
+            // Crescent moon disc
+            ffi::DrawCircle(cx as i32, my as i32, 8.2, silver);
+            ffi::DrawCircle((cx - 3.2) as i32, my as i32, 7.6, col_a(20, 38, 66, ink));
+            ffi::DrawCircleLines(cx as i32, my as i32, 8.2, col_a(216, 226, 238, 0.72 * ink));
+        }
+
+        // Weekday Cartouche pill inside lower dial
+        unsafe {
+            ffi::DrawRectangleRounded(ffi::Rectangle { x: cx - 23.0, y: cy + 20.0, width: 46.0, height: 19.0 }, 0.5, 4, navy);
+            ffi::DrawRectangleRoundedLinesEx(ffi::Rectangle { x: cx - 23.0, y: cy + 20.0, width: 46.0, height: 19.0 }, 0.5, 4, 1.2, silver);
+        }
+        draw_text_center(a.font_en, WDAY_EN[today_wd % 7], cx, cy + 21.5, 16.5, 0.8, silver);
+
+        // Ornate live clock hands
         let h_ang = ((hr % 12) as f32 + min as f32 / 60.0) * 30.0_f32.to_radians() - std::f32::consts::FRAC_PI_2;
         let m_ang = (min as f32 + sec as f32 / 60.0) * 6.0_f32.to_radians() - std::f32::consts::FRAC_PI_2;
         let s_ang = (sec as f32) * 6.0_f32.to_radians() - std::f32::consts::FRAC_PI_2;
         let c_pt = ffi::Vector2 { x: cx, y: cy };
         unsafe {
-            ffi::DrawLineEx(c_pt, ffi::Vector2 { x: cx + h_ang.cos() * 40.0, y: cy + h_ang.sin() * 40.0 }, 3.4, silver);
-            ffi::DrawLineEx(c_pt, ffi::Vector2 { x: cx + m_ang.cos() * 62.0, y: cy + m_ang.sin() * 62.0 }, 2.3, silver);
-            ffi::DrawLineEx(c_pt, ffi::Vector2 { x: cx + s_ang.cos() * 68.0, y: cy + s_ang.sin() * 68.0 }, 1.1, col_a(195, 208, 224, ink));
-            ffi::DrawCircle(cx as i32, cy as i32, 4.0, col_a(19, 37, 64, ink));
-            ffi::DrawCircleLines(cx as i32, cy as i32, 4.0, silver);
+            ffi::DrawLineEx(
+                ffi::Vector2 { x: cx - h_ang.cos() * 6.0, y: cy - h_ang.sin() * 6.0 },
+                ffi::Vector2 { x: cx + h_ang.cos() * 36.0, y: cy + h_ang.sin() * 36.0 },
+                3.4,
+                silver,
+            );
+            ffi::DrawCircle((cx + h_ang.cos() * 26.0) as i32, (cy + h_ang.sin() * 26.0) as i32, 3.0, navy);
+            ffi::DrawCircleLines((cx + h_ang.cos() * 26.0) as i32, (cy + h_ang.sin() * 26.0) as i32, 3.0, silver);
+            ffi::DrawLineEx(
+                ffi::Vector2 { x: cx - m_ang.cos() * 8.0, y: cy - m_ang.sin() * 8.0 },
+                ffi::Vector2 { x: cx + m_ang.cos() * 56.0, y: cy + m_ang.sin() * 56.0 },
+                2.2,
+                silver,
+            );
+            ffi::DrawLineEx(
+                ffi::Vector2 { x: cx - s_ang.cos() * 12.0, y: cy - s_ang.sin() * 12.0 },
+                ffi::Vector2 { x: cx + s_ang.cos() * 60.0, y: cy + s_ang.sin() * 60.0 },
+                1.1,
+                col_a(198, 212, 230, ink),
+            );
+            ffi::DrawCircle(cx as i32, cy as i32, 4.2, navy);
+            ffi::DrawCircleLines(cx as i32, cy as i32, 4.2, silver);
+            ffi::DrawCircle(cx as i32, cy as i32, 1.5, silver);
         }
+        let _ = c_pt;
     }
 
     unsafe { ffi::EndScissorMode(); }
@@ -698,18 +802,29 @@ fn draw_red_scroll(app: &App, a: &Assets) {
     draw_tex_fit(a.scroll_red_art, 0.0, 0.0, VW, VH, col_a(255, 255, 255, ink));
 
     if ink > 0.05 {
+        // Bottom-left animated 6-frame hand-drawn Waving Lucky Cat + Offering Fruits (left: 24, bottom: 24 -> y: 272)
+        if a.lucky_cat_sheet.id != 0 {
+            let frame_idx = ((app.time * 4.0) as usize) % 6;
+            let fw = a.lucky_cat_sheet.width as f32 / 6.0;
+            let fh = a.lucky_cat_sheet.height as f32;
+            let src = ffi::Rectangle { x: frame_idx as f32 * fw, y: 0.0, width: fw, height: fh };
+            let dst = ffi::Rectangle { x: 24.0, y: 272.0, width: 184.0, height: 184.0 };
+            unsafe {
+                ffi::DrawTexturePro(a.lucky_cat_sheet, src, dst, ffi::Vector2 { x: 0.0, y: 0.0 }, 0.0, col_a(255, 255, 255, ink));
+            }
+        }
+
         let (y, m, d, hr, min, _) = current_local_datetime();
         let alm = almanac_for_solar(y, m, d, hr);
-        let gold = col_a(235, 208, 130, ink);
-        let gold_dim = col_a(228, 198, 118, 0.86 * ink);
-        let gold_fill = col_a(223, 192, 106, ink);
+        let gold = col_a(238, 212, 134, ink);
+        let gold_dim = col_a(232, 204, 124, 0.86 * ink);
+        let gold_fill = col_a(226, 195, 108, ink);
         let red_ink = col_a(158, 41, 28, ink);
 
         // Outer double gold frame + 4 corner ticks matching ui/index.html SVG
         unsafe {
             ffi::DrawRectangleLinesEx(ffi::Rectangle { x: 13.0, y: 13.0, width: 614.0, height: 454.0 }, 2.0, gold_dim);
             ffi::DrawRectangleLinesEx(ffi::Rectangle { x: 19.0, y: 19.0, width: 602.0, height: 442.0 }, 1.0, col_a(228, 198, 118, 0.52 * ink));
-            // 4 L-brackets
             ffi::DrawLineEx(ffi::Vector2 { x: 13.0, y: 30.0 }, ffi::Vector2 { x: 30.0, y: 30.0 }, 1.8, gold_dim);
             ffi::DrawLineEx(ffi::Vector2 { x: 30.0, y: 30.0 }, ffi::Vector2 { x: 30.0, y: 13.0 }, 1.8, gold_dim);
             ffi::DrawLineEx(ffi::Vector2 { x: 627.0, y: 30.0 }, ffi::Vector2 { x: 610.0, y: 30.0 }, 1.8, gold_dim);
@@ -724,36 +839,34 @@ fn draw_red_scroll(app: &App, a: &Assets) {
         let parts: Vec<&str> = alm.ganzhi_line.split(" · ").collect();
         let yr_gz = parts.first().copied().unwrap_or(&alm.ganzhi_line);
         let md_gz = if parts.len() >= 3 { format!("{} · {}", parts[1], parts[2]) } else { String::new() };
-        let seal_w = 80.0;
+        let seal_w = 88.0;
         unsafe {
-            ffi::DrawRectangleRounded(ffi::Rectangle { x: 606.0 - seal_w, y: 30.0, width: seal_w, height: 24.0 }, 0.15, 2, gold_fill);
+            ffi::DrawRectangleRounded(ffi::Rectangle { x: 606.0 - seal_w, y: 29.0, width: seal_w, height: 26.0 }, 0.15, 2, gold_fill);
         }
-        draw_text_center(a.font_zh, "金匱黃道", 606.0 - seal_w * 0.5, 34.0, 15.0, 1.5, red_ink);
-        let (yw, _) = measure_text(a.font_zh, yr_gz, 24.0, 2.0);
-        draw_text(a.font_zh, yr_gz, 606.0 - seal_w - 12.0 - yw, 28.0, 24.0, 2.0, gold);
-        let (mdw, _) = measure_text(a.font_zh, &md_gz, 20.0, 2.0);
-        draw_text(a.font_zh, &md_gz, 606.0 - mdw, 59.0, 20.0, 2.0, gold);
+        draw_text_center(a.font_zh_sm, "金匱黃道", 606.0 - seal_w * 0.5, 33.5, 17.0, 1.5, red_ink);
+        let (yw, _) = measure_text(a.font_zh, yr_gz, 26.0, 2.0);
+        draw_text(a.font_zh, yr_gz, 606.0 - seal_w - 12.0 - yw, 27.0, 26.0, 2.0, gold);
+        let (mdw, _) = measure_text(a.font_zh_sm, &md_gz, 21.0, 2.0);
+        draw_text(a.font_zh_sm, &md_gz, 606.0 - mdw, 60.0, 21.0, 2.0, gold);
 
-        // Center-upper Date Hero (.red-date-hero: left 242, top 116, width 242 -> cx = 363, clearing pear blossoms!)
+        // Center-upper Date Hero (.red-date-hero: left 242, top 114, width 242 -> cx = 363)
         let hero_cx = 363.0;
-        // Split lunar_month_day into month tag & big day (last 2 chars)
         let chars: Vec<char> = alm.lunar_month_day.chars().collect();
         let split_at = chars.len().saturating_sub(2);
         let l_mon: String = chars[..split_at].iter().collect();
         let l_day: String = chars[split_at..].iter().collect();
         unsafe {
-            ffi::DrawRectangleRounded(ffi::Rectangle { x: hero_cx - 48.0, y: 116.0, width: 96.0, height: 21.0 }, 0.15, 2, gold_fill);
+            ffi::DrawRectangleRounded(ffi::Rectangle { x: hero_cx - 56.0, y: 114.0, width: 112.0, height: 23.0 }, 0.15, 2, gold_fill);
         }
-        draw_text_center(a.font_zh, &format!("農曆 · {l_mon}"), hero_cx, 119.0, 13.0, 1.2, red_ink);
-        draw_text_center(a.font_zh, &l_day, hero_cx, 144.0, 62.0, 4.0, gold);
-        draw_text_center(a.font_zh, &format!("公曆 {y} 年 {m} 月 {d} 日"), hero_cx, 214.0, 15.0, 1.0, gold);
+        draw_text_center(a.font_zh_sm, &format!("農曆 · {l_mon}"), hero_cx, 117.5, 15.5, 1.2, red_ink);
+        draw_text_center(a.font_zh, &l_day, hero_cx, 144.0, 66.0, 4.0, gold);
+        draw_text_center(a.font_zh_sm, &format!("公曆 {y} 年 {m} 月 {d} 日"), hero_cx, 217.0, 16.5, 1.0, gold);
         unsafe {
-            ffi::DrawLineEx(ffi::Vector2 { x: 242.0, y: 244.0 }, ffi::Vector2 { x: 484.0, y: 244.0 }, 1.6, col_a(232, 204, 124, 0.56 * ink));
+            ffi::DrawLineEx(ffi::Vector2 { x: 242.0, y: 247.0 }, ffi::Vector2 { x: 484.0, y: 247.0 }, 1.6, col_a(232, 204, 124, 0.56 * ink));
         }
 
-        // Bottom-center Almanac Rows (.red-almanac-rows: left 222, bottom 42 -> top ~266)
-        let rows_y = [264.0, 304.0, 344.0, 384.0];
-        let shichen_idx = ((hr as usize + 1) / 2) % 12;
+        // Bottom-center Almanac Rows (.red-almanac-rows: left 216, crisp 16.5px font_zh_sm)
+        let rows_y = [266.0, 306.0, 346.0, 386.0];
         let rows_data = [
             ("宜", true, alm.yi),
             ("忌", true, alm.ji),
@@ -764,43 +877,147 @@ fn draw_red_scroll(app: &App, a: &Assets) {
             let ry = rows_y[i];
             if is_yin {
                 unsafe {
-                    ffi::DrawRectangleRounded(ffi::Rectangle { x: 222.0, y: ry, width: 25.0, height: 23.0 }, 0.15, 2, gold_fill);
+                    ffi::DrawRectangleRounded(ffi::Rectangle { x: 218.0, y: ry, width: 26.0, height: 24.0 }, 0.15, 2, gold_fill);
                 }
-                draw_text_center(a.font_zh, chip, 234.5, ry + 3.0, 16.0, 0.0, red_ink);
+                draw_text_center(a.font_zh_sm, chip, 231.0, ry + 3.0, 17.5, 0.0, red_ink);
             } else {
                 unsafe {
-                    ffi::DrawRectangleLinesEx(ffi::Rectangle { x: 222.0, y: ry, width: 25.0, height: 23.0 }, 1.6, gold);
+                    ffi::DrawRectangleLinesEx(ffi::Rectangle { x: 218.0, y: ry, width: 26.0, height: 24.0 }, 1.6, gold);
                 }
-                draw_text_center(a.font_zh, chip, 234.5, ry + 3.0, 15.5, 0.0, gold);
+                draw_text_center(a.font_zh_sm, chip, 231.0, ry + 3.0, 17.0, 0.0, gold);
             }
-            draw_text(a.font_zh, txt, 256.0, ry + 4.0, 14.5, 0.5, gold);
+            draw_text(a.font_zh_sm, txt, 252.0, ry + 3.5, 16.5, 0.6, gold);
         }
 
-        // Right Column: Ancient Chinese Water Clock (.red-water-clock: right 26, top 102, w 118 -> cx 555)
-        let wcx = 555.0;
+        // Right Column: Full Ancient Chinese Bronze Water Clock (銅壺滴漏) matching ui/cat-calendar.js!
+        // Origin of SVG viewBox(0..118, 0..304) mapped to (ox=498, oy=100)
+        let ox = 498.0;
+        let oy = 100.0;
+        let mins_since_zi = ((hr as i32 + 1) % 24) * 60 + min as i32;
+        let shichen_idx = (mins_since_zi / 120) as usize % 12;
+        let ke_idx = ((mins_since_zi % 120) / 15).clamp(0, 7) as usize;
+        let day_frac = (mins_since_zi as f32 / 1440.0).clamp(0.05, 0.96);
+        let cav_top = oy + 104.0;
+        let cav_bot = oy + 284.0;
+        let cav_h = cav_bot - cav_top;
+        let water_y = cav_bot - day_frac * cav_h;
+        let water_h = cav_bot - water_y;
+
         unsafe {
-            // Upper drip vessel + lower receiving vessel
-            ffi::DrawRectangleLinesEx(ffi::Rectangle { x: wcx - 26.0, y: 112.0, width: 52.0, height: 34.0 }, 1.5, gold_dim);
-            ffi::DrawLineEx(ffi::Vector2 { x: wcx, y: 146.0 }, ffi::Vector2 { x: wcx, y: 162.0 }, 1.5, gold_dim);
-            // Animated falling golden water drop
-            let drop_phase = (app.time * 0.45).fract();
-            let drop_y = 158.0 + drop_phase * 38.0;
-            let drop_a = if drop_phase < 0.8 { 0.9 } else { (1.0 - drop_phase) * 4.5 };
-            ffi::DrawCircle(wcx as i32, drop_y as i32, 2.5, col_a(240, 212, 134, drop_a * ink));
-            // Lower graduated clepsydra tank
-            ffi::DrawRectangleLinesEx(ffi::Rectangle { x: wcx - 22.0, y: 204.0, width: 44.0, height: 176.0 }, 1.5, gold_dim);
-            // Water fill level proportional to hour of day
-            let fill_ratio = ((hr as f32 * 60.0 + min as f32) / 1440.0).clamp(0.08, 0.95);
-            let fill_h = 170.0 * fill_ratio;
-            ffi::DrawRectangle((wcx - 20.0) as i32, (378.0 - fill_h) as i32, 40, fill_h as i32, col_a(228, 196, 114, 0.28 * ink));
-            ffi::DrawLineEx(ffi::Vector2 { x: wcx - 20.0, y: 378.0 - fill_h }, ffi::Vector2 { x: wcx + 20.0, y: 378.0 - fill_h }, 1.5, gold);
-            // Shichen readout pill at bottom
-            ffi::DrawRectangleRounded(ffi::Rectangle { x: wcx - 42.0, y: 394.0, width: 84.0, height: 24.0 }, 0.15, 2, gold_fill);
+            // 1. Upper bronze drip kettle (lid finial, curved dome, trapezoid body, wave band, spout, twin side brackets)
+            ffi::DrawCircle((ox + 44.0) as i32, (oy + 8.5) as i32, 2.8, gold);
+            ffi::DrawLineEx(ffi::Vector2 { x: ox + 25.0, y: oy + 16.0 }, ffi::Vector2 { x: ox + 44.0, y: oy + 11.5 }, 1.6, gold_dim);
+            ffi::DrawLineEx(ffi::Vector2 { x: ox + 44.0, y: oy + 11.5 }, ffi::Vector2 { x: ox + 63.0, y: oy + 16.0 }, 1.6, gold_dim);
+            // Trapezoid kettle fill + outline
+            let k_pts = [
+                ffi::Vector2 { x: ox + 23.0, y: oy + 18.0 },
+                ffi::Vector2 { x: ox + 28.0, y: oy + 49.0 },
+                ffi::Vector2 { x: ox + 60.0, y: oy + 49.0 },
+                ffi::Vector2 { x: ox + 65.0, y: oy + 18.0 },
+            ];
+            ffi::DrawTriangleFan(k_pts.as_ptr() as *mut ffi::Vector2, 4, col_a(232, 204, 124, 0.14 * ink));
+            for i in 0..4 {
+                ffi::DrawLineEx(k_pts[i], k_pts[(i + 1) % 4], 1.6, gold_dim);
+            }
+            ffi::DrawLineEx(ffi::Vector2 { x: ox + 26.0, y: oy + 28.0 }, ffi::Vector2 { x: ox + 62.0, y: oy + 28.0 }, 1.0, col_a(232, 204, 124, 0.7 * ink));
+            ffi::DrawLineEx(ffi::Vector2 { x: ox + 28.0, y: oy + 38.0 }, ffi::Vector2 { x: ox + 60.0, y: oy + 38.0 }, 0.9, col_a(232, 204, 124, 0.52 * ink));
+            // Spout nozzle
+            ffi::DrawRectangle((ox + 41.5) as i32, (oy + 49.0) as i32, 5, 8, col_a(232, 204, 124, 0.35 * ink));
+            ffi::DrawRectangleLinesEx(ffi::Rectangle { x: ox + 41.5, y: oy + 49.0, width: 5.0, height: 8.0 }, 1.2, gold_dim);
+            // Twin bronze suspension brackets
+            ffi::DrawLineEx(ffi::Vector2 { x: ox + 20.0, y: oy + 20.0 }, ffi::Vector2 { x: ox + 13.0, y: oy + 46.0 }, 1.2, col_a(232, 204, 124, 0.58 * ink));
+            ffi::DrawLineEx(ffi::Vector2 { x: ox + 13.0, y: oy + 46.0 }, ffi::Vector2 { x: ox + 15.0, y: oy + 96.0 }, 1.2, col_a(232, 204, 124, 0.58 * ink));
+            ffi::DrawLineEx(ffi::Vector2 { x: ox + 68.0, y: oy + 20.0 }, ffi::Vector2 { x: ox + 75.0, y: oy + 46.0 }, 1.2, col_a(232, 204, 124, 0.58 * ink));
+            ffi::DrawLineEx(ffi::Vector2 { x: ox + 75.0, y: oy + 46.0 }, ffi::Vector2 { x: ox + 73.0, y: oy + 96.0 }, 1.2, col_a(232, 204, 124, 0.58 * ink));
+
+            // 2. Animated falling golden water drop + surface ripple
+            let drop_p = (app.time / 2.6).fract();
+            if drop_p < 0.62 {
+                let dp = drop_p / 0.62;
+                let dy = oy + 58.0 + dp * dp * (water_y - (oy + 58.0)).min(44.0);
+                ffi::DrawCircle((ox + 44.0) as i32, dy as i32, 3.0, gold);
+                ffi::DrawTriangle(
+                    ffi::Vector2 { x: ox + 44.0, y: dy - 5.5 },
+                    ffi::Vector2 { x: ox + 41.2, y: dy - 0.5 },
+                    ffi::Vector2 { x: ox + 46.8, y: dy - 0.5 },
+                    gold,
+                );
+            } else {
+                let rp = (drop_p - 0.62) / 0.38;
+                ffi::DrawEllipseLines((ox + 44.0) as i32, water_y as i32, 5.0 + rp * 12.0, 2.2, col_a(240, 216, 141, (1.0 - rp) * 0.85 * ink));
+            }
+
+            // 3. Water fill inside lower receiving jar + horizontal wave lines + glowing meniscus
+            ffi::DrawRectangle((ox + 18.0) as i32, water_y as i32, 52, water_h as i32, col_a(232, 204, 124, 0.28 * ink));
+            let mut wy = ((water_y / 16.0).ceil() * 16.0) + 8.0;
+            while wy < cav_bot - 4.0 {
+                ffi::DrawLineEx(ffi::Vector2 { x: ox + 23.0, y: wy }, ffi::Vector2 { x: ox + 65.0, y: wy }, 0.8, col_a(232, 204, 124, 0.34 * ink));
+                wy += 16.0;
+            }
+            ffi::DrawLineEx(ffi::Vector2 { x: ox + 18.0, y: water_y }, ffi::Vector2 { x: ox + 70.0, y: water_y }, 2.0, col_a(244, 222, 146, ink));
+
+            // 4. Floating indicator arrow rod (浮箭) + spearhead + bobber
+            let rod_top = (oy + 70.0).max(water_y - 38.0);
+            ffi::DrawLineEx(ffi::Vector2 { x: ox + 44.0, y: rod_top }, ffi::Vector2 { x: ox + 44.0, y: cav_bot - 6.0 }, 1.6, gold);
+            ffi::DrawTriangle(
+                ffi::Vector2 { x: ox + 44.0, y: rod_top - 7.0 },
+                ffi::Vector2 { x: ox + 40.5, y: rod_top + 1.0 },
+                ffi::Vector2 { x: ox + 47.5, y: rod_top + 1.0 },
+                gold,
+            );
+            ffi::DrawRectangleRounded(ffi::Rectangle { x: ox + 34.0, y: water_y - 2.5, width: 20.0, height: 5.0 }, 0.4, 2, gold_fill);
+
+            // 5. Lower graduated jar body, rim lip, twin ear rings, and flared pedestal foot
+            ffi::DrawLineEx(ffi::Vector2 { x: ox + 14.0, y: oy + 96.0 }, ffi::Vector2 { x: ox + 74.0, y: oy + 96.0 }, 1.8, gold);
+            ffi::DrawLineEx(ffi::Vector2 { x: ox + 14.0, y: oy + 96.0 }, ffi::Vector2 { x: ox + 17.0, y: oy + 102.0 }, 1.8, gold);
+            ffi::DrawLineEx(ffi::Vector2 { x: ox + 74.0, y: oy + 96.0 }, ffi::Vector2 { x: ox + 71.0, y: oy + 102.0 }, 1.8, gold);
+            ffi::DrawRectangleLinesEx(ffi::Rectangle { x: ox + 17.0, y: oy + 102.0, width: 54.0, height: 187.0 }, 1.8, gold);
+            ffi::DrawCircleLines((ox + 12.5) as i32, (oy + 136.0) as i32, 4.0, gold_dim);
+            ffi::DrawCircleLines((ox + 75.5) as i32, (oy + 136.0) as i32, 4.0, gold_dim);
+            // Pedestal base
+            ffi::DrawLineEx(ffi::Vector2 { x: ox + 21.0, y: oy + 289.0 }, ffi::Vector2 { x: ox + 17.0, y: oy + 298.0 }, 1.6, gold);
+            ffi::DrawLineEx(ffi::Vector2 { x: ox + 17.0, y: oy + 298.0 }, ffi::Vector2 { x: ox + 71.0, y: oy + 298.0 }, 1.6, gold);
+            ffi::DrawLineEx(ffi::Vector2 { x: ox + 71.0, y: oy + 298.0 }, ffi::Vector2 { x: ox + 67.0, y: oy + 289.0 }, 1.6, gold);
+
+            // 6. Right-side water level pointer triangle
+            ffi::DrawTriangle(
+                ffi::Vector2 { x: ox + 71.0, y: water_y },
+                ffi::Vector2 { x: ox + 79.0, y: water_y + 3.4 },
+                ffi::Vector2 { x: ox + 79.0, y: water_y - 3.4 },
+                gold,
+            );
         }
-        let ke = (min / 15) + 1;
-        let ke_str = ["一刻", "二刻", "三刻", "四刻"][(ke.min(4) - 1) as usize];
-        draw_text_center(a.font_zh, &format!("{}時{}", BRANCHES[shichen_idx], ke_str), wcx, 398.0, 15.5, 1.0, red_ink);
-        draw_text_center(a.font_zh, "明堂吉時", wcx, 424.0, 12.5, 1.2, gold_dim);
+
+        // 7. Full 12-Shichen vertical scale (子..亥) with current Shichen inverted gold pill!
+        for i in 0..12 {
+            let cy_s = cav_bot - (i as f32 + 0.5) * (cav_h / 12.0);
+            let is_now = i == shichen_idx;
+            unsafe {
+                ffi::DrawLineEx(
+                    ffi::Vector2 { x: ox + 65.0, y: cy_s },
+                    ffi::Vector2 { x: ox + 71.0, y: cy_s },
+                    if is_now { 1.8 } else { 1.0 },
+                    col_a(232, 204, 124, (if is_now { 1.0 } else { 0.62 }) * ink),
+                );
+            }
+            if is_now {
+                unsafe {
+                    ffi::DrawRectangleRounded(ffi::Rectangle { x: ox + 83.0, y: cy_s - 7.5, width: 24.0, height: 15.0 }, 0.2, 2, gold_fill);
+                }
+                draw_text_center(a.font_zh_sm, BRANCHES[i], ox + 95.0, cy_s - 7.0, 14.0, 0.0, red_ink);
+            } else {
+                draw_text_center(a.font_zh_sm, BRANCHES[i], ox + 95.0, cy_s - 6.5, 13.0, 0.0, col_a(232, 204, 124, 0.82 * ink));
+            }
+        }
+
+        // 8. Bottom Shichen readout pill + caption
+        const KE_NAMES: [&str; 8] = ["初刻", "一刻", "二刻", "三刻", "四刻", "五刻", "六刻", "七刻"];
+        let pill_cx = ox + 56.0;
+        unsafe {
+            ffi::DrawRectangleRounded(ffi::Rectangle { x: pill_cx - 44.0, y: 404.0, width: 88.0, height: 24.0 }, 0.15, 2, gold_fill);
+        }
+        draw_text_center(a.font_zh_sm, &format!("{}時{}", BRANCHES[shichen_idx], KE_NAMES[ke_idx]), pill_cx, 408.0, 16.5, 1.0, red_ink);
+        draw_text_center(a.font_zh_sm, "明堂吉時", pill_cx, 432.0, 14.0, 1.2, gold_dim);
     }
 
     unsafe { ffi::EndScissorMode(); }
@@ -993,8 +1210,18 @@ fn draw_bazi_wheel(app: &App, a: &Assets) {
 
         // Real-time Lunar conversion preview underneath (NO progress bar!)
         let preview = app.solar_drum_lunar_preview();
-        draw_text_center(a.font_zh, &preview, 320.0, 368.0, 18.0, 1.4, col_a(30, 24, 18, drum_a));
+        draw_text_center(a.font_zh_sm, &preview, 320.0, 368.0, 18.0, 1.4, col_a(30, 24, 18, drum_a));
     }
+
+    // Concise single-line explanation cleanly below the double woodblock border (y = 447)
+    let hint_line = if drum_a > 0.4 {
+        "上下撥選公曆 · 停留 1.5 秒自動換算農曆"
+    } else if app.bazi_editing {
+        "上下±1微調 · 長推搖桿呼出公曆滾輪 · 按B退出編輯"
+    } else {
+        "方向選欄 · 短按A編輯 · 長推搖桿換公曆 · X切乾坤 · 長按A起盤"
+    };
+    draw_text_center(a.font_zh_sm, hint_line, 320.0, 449.0, 15.0, 0.6, col_a(34, 28, 22, 0.88));
 
     if u < 0.999 {
         unsafe { ffi::EndScissorMode(); }
@@ -1185,9 +1412,15 @@ fn draw_bazi_chart(app: &App, a: &Assets) {
                 draw_text(a.font_zh, CENTER_STARS_L[i], cx + 22.0, ly, 14.0, 0.4, ink);
                 draw_text(a.font_zh, CENTER_STARS_R[i], cx + cw + 14.0, ly, 14.0, 0.4, ink);
             }
-            draw_text_center(a.font_zh, "壽元水星 · 祿神羅睺 · 天馬計都", cx + cw, cy + ch * 2.0 - 22.0, 13.5, 0.6, col_a(28, 23, 19, w2));
+            draw_text_center(a.font_zh_sm, "壽元水星 · 祿神羅睺 · 天馬計都", cx + cw, cy + ch * 2.0 - 22.0, 13.5, 0.6, col_a(28, 23, 19, w2));
         }
     }
+
+    // Concise single-line interpretation of the currently selected node below the sheet border (y = 449)
+    let desc = app.bazi_node_description();
+    let short_desc: String = desc.chars().take(36).collect();
+    let foot = format!("{short_desc} · L1/R1翻折");
+    draw_text_center(a.font_zh_sm, &foot, 320.0, 449.0, 14.5, 0.5, col_a(28, 23, 18, 0.9 * w2));
 }
 
 fn draw_liuyao(app: &App, a: &Assets) {

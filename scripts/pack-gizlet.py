@@ -131,6 +131,7 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--binary", required=True, help="Path to compiled aarch64 cat-calendar ELF")
     ap.add_argument("--font-zh", required=True, help="Path to Huiwen-mincho TTF (subset or full)")
+    ap.add_argument("--lucky-cat", default="", help="Optional path to 6-frame lucky-cat-sheet.png")
     ap.add_argument("--target", default="aarch64-unknown-linux-gnu")
     ap.add_argument("--out-dir", required=True, help="Output directory for staging + .gzl")
     args = ap.parse_args()
@@ -179,6 +180,22 @@ def main() -> int:
     zh_dst = assets_dir / "fonts/huiwen-mincho.ttf"
     zh_dst.parent.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(args.font_zh, zh_dst)
+
+    # Copy or extract 6-frame waving Lucky Cat sprite sheet for Red Scroll
+    lc_dst = assets_dir / "images/lucky-cat-sheet.png"
+    if args.lucky_cat and Path(args.lucky_cat).is_file():
+        shutil.copyfile(args.lucky_cat, lc_dst)
+    elif shutil.which("ffmpeg") and (repo / "ui/media/lucky-cat-wave.mp4").is_file():
+        subprocess.run(
+            [
+                "ffmpeg", "-y", "-v", "error",
+                "-i", str(repo / "ui/media/lucky-cat-wave.mp4"),
+                "-vf", "fps=4,scale=184:184:force_original_aspect_ratio=increase,crop=184:184,format=rgba,geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)':a='255*clip((1-hypot((X-92)/88,(Y-92)/88))/0.18,0,1)',tile=6x1",
+                "-frames:v", "1",
+                str(lc_dst),
+            ],
+            check=True,
+        )
 
     # 3. Icon (256x256 PNG for launcher shelf)
     icon_dst = app_dir / manifest["icon"]
