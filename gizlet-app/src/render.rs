@@ -75,9 +75,10 @@ pub struct Assets {
     pub tarot_hourglass: ffi::Texture2D,
     pub tarot_book: ffi::Texture2D,
     pub tarot_wand: ffi::Texture2D,
-    // Procedural analytical Gaussian volumetric VFX textures (true Hearthstone golden aura & soft glow orbs!)
+    // Procedural analytical Gaussian volumetric VFX textures + mottled woodblock-ink Six-Yao bar
     pub tarot_aura_tex: ffi::Texture2D,
     pub glow_orb_tex: ffi::Texture2D,
+    pub yao_bar_tex: ffi::Texture2D,
 }
 
 fn screen_dims() -> (f32, f32) {
@@ -225,6 +226,116 @@ fn make_glow_orb_tex() -> ffi::Texture2D {
         unsafe { ffi::SetTextureFilter(tex, ffi::TextureFilter::TEXTURE_FILTER_BILINEAR as i32); }
     }
     tex
+}
+
+/// Pre-bake a crisp right-angle woodblock-print ink bar texture (280x48 RGBA)
+/// matching Huiwen-mincho's antique letterpress mottling: sharp rectangular silhouette,
+/// subtle carved-edge micro-tooth, horizontal dry-brush streaks, ink-squeeze border density,
+/// and tiny paper-grain speckles.
+fn make_yao_bar_tex() -> ffi::Texture2D {
+    let w: usize = 280;
+    let h: usize = 48;
+    let hash2 = |ix: i32, iy: i32| -> f32 {
+        let mut n = (ix.wrapping_mul(374761393))
+            .wrapping_add(iy.wrapping_mul(668265263)) as u32;
+        n = (n ^ (n >> 13)).wrapping_mul(1274126177);
+        ((n ^ (n >> 16)) & 0xFFFF) as f32 / 65535.0
+    };
+    let smooth_noise = |x: f32, y: f32| -> f32 {
+        let ix = x.floor() as i32;
+        let iy = y.floor() as i32;
+        let fx = x - ix as f32;
+        let fy = y - iy as f32;
+        let ux = fx * fx * (3.0 - 2.0 * fx);
+        let uy = fy * fy * (3.0 - 2.0 * fy);
+        let a = hash2(ix, iy);
+        let b = hash2(ix + 1, iy);
+        let c = hash2(ix, iy + 1);
+        let d = hash2(ix + 1, iy + 1);
+        (a + (b - a) * ux) + ((c + (d - c) * ux) - (a + (b - a) * ux)) * uy
+    };
+    let mut rgba = vec![0u8; w * h * 4];
+    for y in 0..h {
+        let fy = y as f32;
+        for x in 0..w {
+            let fx = x as f32;
+            // Sharp right-angle rectangle with delicate ~1.1px hand-carved woodblock edge tooth
+            let tooth_t = (smooth_noise(fx * 0.22, 1.3) - 0.5) * 1.9;
+            let tooth_b = (smooth_noise(fx * 0.22, 9.7) - 0.5) * 1.9;
+            let tooth_l = (smooth_noise(3.1, fy * 0.26) - 0.5) * 1.7;
+            let tooth_r = (smooth_noise(17.4, fy * 0.26) - 0.5) * 1.7;
+
+            let d_l = fx - (1.8 + tooth_l);
+            let d_r = (w as f32 - 1.8 + tooth_r) - fx;
+            let d_t = fy - (1.8 + tooth_t);
+            let d_b = (h as f32 - 1.8 + tooth_b) - fy;
+            let edge_d = d_l.min(d_r).min(d_t).min(d_b);
+            let shape_a = (edge_d / 1.15).clamp(0.0, 1.0);
+
+            if shape_a <= 0.001 {
+                continue;
+            }
+            // Horizontal dry-brush bristle grain + antique letterpress mottled ink absorption
+            let streak = smooth_noise(fx * 0.035, fy * 0.42);
+            let mottle = smooth_noise(fx * 0.14, fy * 0.18) * 0.65
+                + smooth_noise(fx * 0.36, fy * 0.36) * 0.35;
+            let speck = hash2(x as i32, y as i32);
+
+            // Slight letterpress ink-squeeze darkening right along the crisp border
+            let rim_boost = (1.0 - (edge_d / 5.5).clamp(0.0, 1.0)) * 0.14;
+            // Occasional tiny dry-paper fiber micro-voids (exact Huiwen-mincho antique print feel!)
+            let pinhole = if mottle < 0.29 && speck < 0.38 {
+                0.38
+            } else if mottle < 0.36 && speck < 0.18 {
+                0.68
+            } else {
+                1.0
+            };
+            let ink_density = (0.78 + streak * 0.16 + mottle * 0.14 + rim_boost).clamp(0.55, 1.0) * pinhole;
+            let final_a = (shape_a * ink_density).clamp(0.0, 1.0);
+
+            // Warm matte charcoal-black woodblock ink tint (white base modulated by caller tint!)
+            let shade = (240.0 + (1.0 - ink_density) * 15.0).clamp(220.0, 255.0) as u8;
+            let idx = (y * w + x) * 4;
+            rgba[idx] = shade;
+            rgba[idx + 1] = shade;
+            rgba[idx + 2] = shade;
+            rgba[idx + 3] = (final_a * 255.0) as u8;
+        }
+    }
+    let img = ffi::Image {
+        data: rgba.as_mut_ptr() as *mut std::ffi::c_void,
+        width: w as i32,
+        height: h as i32,
+        mipmaps: 1,
+        format: ffi::PixelFormat::PIXELFORMAT_UNCOMPRESSED_R8G8B8A8 as i32,
+    };
+    let tex = unsafe { ffi::LoadTextureFromImage(img) };
+    if tex.id != 0 {
+        unsafe { ffi::SetTextureFilter(tex, ffi::TextureFilter::TEXTURE_FILTER_BILINEAR as i32); }
+    }
+    tex
+}
+
+fn draw_yao_bar(a: &Assets, x: f32, y: f32, w: f32, h: f32, tint: ffi::Color, seed: usize) {
+    if a.yao_bar_tex.id == 0 {
+        unsafe { ffi::DrawRectangle(x as i32, y as i32, w as i32, h as i32, tint); }
+        return;
+    }
+    let tw = a.yao_bar_tex.width as f32;
+    let th = a.yao_bar_tex.height as f32;
+    let flip_x = (seed & 1) != 0;
+    let flip_y = (seed & 2) != 0;
+    let src = ffi::Rectangle {
+        x: 0.0,
+        y: 0.0,
+        width: if flip_x { -tw } else { tw },
+        height: if flip_y { -th } else { th },
+    };
+    let dst = ffi::Rectangle { x, y, width: w, height: h };
+    unsafe {
+        ffi::DrawTexturePro(a.yao_bar_tex, src, dst, ffi::Vector2 { x: 0.0, y: 0.0 }, 0.0, tint);
+    }
 }
 
 fn load_tex(root: &Path, rel: &str) -> ffi::Texture2D {
@@ -439,6 +550,7 @@ impl Assets {
             tarot_wand: load_tex(root, "images/tarot/tarot-wand.png"),
             tarot_aura_tex: make_tarot_aura_tex(),
             glow_orb_tex: make_glow_orb_tex(),
+            yao_bar_tex: make_yao_bar_tex(),
         }
     }
 }
@@ -2113,13 +2225,11 @@ fn draw_liuyao(app: &App, a: &Assets) {
                 let is_yang = t.val == 7 || t.val == 9;
                 let c = col_a(14, 11, 9, t.ink_alpha);
                 draw_text(a.font_zh, YAO_POS[idx], 28.0, y - 10.0, 20.0, 0.6, c);
-                unsafe {
-                    if is_yang {
-                        ffi::DrawRectangleRounded(ffi::Rectangle { x: 88.0, y: y - 5.0, width: 140.0, height: 11.0 }, 0.6, 4, c);
-                    } else {
-                        ffi::DrawRectangleRounded(ffi::Rectangle { x: 88.0, y: y - 5.0, width: 57.0, height: 11.0 }, 0.6, 4, c);
-                        ffi::DrawRectangleRounded(ffi::Rectangle { x: 171.0, y: y - 5.0, width: 57.0, height: 11.0 }, 0.6, 4, c);
-                    }
+                if is_yang {
+                    draw_yao_bar(a, 88.0, y - 9.0, 140.0, 19.0, c, idx);
+                } else {
+                    draw_yao_bar(a, 88.0, y - 9.0, 61.0, 19.0, c, idx * 2);
+                    draw_yao_bar(a, 167.0, y - 9.0, 61.0, 19.0, c, idx * 2 + 1);
                 }
                 draw_text(a.font_zh, t.label, 242.0, y - 10.0, 20.0, 0.6, c);
             }
@@ -2148,13 +2258,11 @@ fn draw_liuyao(app: &App, a: &Assets) {
                 let sy = if idx == 5 { "應　" } else if idx == 2 { "世　" } else { "　　" };
                 let c = col_a(14, 11, 9, w2);
                 draw_text(a.font_zh, YAO_POS[idx], 24.0, ry, 20.5, 0.5, c);
-                unsafe {
-                    if is_yang {
-                        ffi::DrawRectangleRounded(ffi::Rectangle { x: 82.0, y: ry + 7.0, width: 74.0, height: 9.0 }, 0.6, 4, c);
-                    } else {
-                        ffi::DrawRectangleRounded(ffi::Rectangle { x: 82.0, y: ry + 7.0, width: 31.0, height: 9.0 }, 0.6, 4, c);
-                        ffi::DrawRectangleRounded(ffi::Rectangle { x: 125.0, y: ry + 7.0, width: 31.0, height: 9.0 }, 0.6, 4, c);
-                    }
+                if is_yang {
+                    draw_yao_bar(a, 80.0, ry + 3.0, 78.0, 15.0, c, idx);
+                } else {
+                    draw_yao_bar(a, 80.0, ry + 3.0, 33.0, 15.0, c, idx * 2);
+                    draw_yao_bar(a, 125.0, ry + 3.0, 33.0, 15.0, c, idx * 2 + 1);
                 }
                 if !mark.is_empty() {
                     draw_text(a.font_zh, mark, 164.0, ry, 20.0, 0.0, c);
