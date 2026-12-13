@@ -48,19 +48,37 @@ fn synth_sound(duration_s: f32, sample_fn: impl Fn(f32, f32) -> f32) -> Option<f
     Some(sound)
 }
 
-/// Physical-modeling wind-chime / delicate bell note with soft attack, natural inharmonic partials & breeze shimmer.
-fn chime_note(t: f32, t0: f32, freq: f32, decay: f32, amp: f32) -> f32 {
-    if t < t0 {
-        return 0.0;
-    }
-    let dt = t - t0;
-    let attack = 1.0 - (-dt * 42.0).exp();
-    let shimmer = 0.88 + 0.12 * (TAU * 2.7 * dt).sin();
-    let p1 = (TAU * freq * dt).sin() * (-dt * decay).exp();
-    let p2 = (TAU * (freq * 2.003) * dt).sin() * (-dt * (decay * 1.45)).exp() * 0.34;
-    let p3 = (TAU * (freq * 2.756) * dt).sin() * (-dt * (decay * 2.4)).exp() * 0.18;
-    let p4 = (TAU * (freq * 4.07) * dt).sin() * (-dt * (decay * 4.2)).exp() * 0.07;
-    (p1 + p2 + p3 + p4) * attack * shimmer * amp
+/// Physical-modeling hand-hammered bronze Tibetan singing bowl strike (颂钵):
+/// - Soft felt-mallet strike envelope (zero harsh click)
+/// - Classic Himalayan singing bowl overtone ratios (1.0x fundamental, ~2.76x main rim tone, ~5.28x upper shimmer)
+/// - Authentic asymmetric-rim doublet beating ("嗡—嗯—嗡" breathing shimmer) & long serene sustain
+fn singing_bowl_strike(t: f32, u: f32, f0: f32, beat_hz: f32, decay: f32) -> f32 {
+    let tail = (1.0 - ((u - 0.84) / 0.16).clamp(0.0, 1.0)).powi(2);
+    // Soft felt mallet bloom (smooth ~35ms rise + subtle warm felt body tap)
+    let bloom = 1.0 - (-t * 28.0).exp();
+    let felt_thud = (TAU * (f0 * 0.55) * t).sin() * (-t * 48.0).exp() * 0.16;
+
+    // 1. Fundamental hum doublet (slow warm breathing beat)
+    let hum_a = (TAU * f0 * t).sin();
+    let hum_b = (TAU * (f0 + beat_hz) * t).sin();
+    let hum = (hum_a * 0.58 + hum_b * 0.42) * (-t * (decay * 0.62)).exp() * 0.54;
+
+    // 2. Primary singing-bowl rim overtone (~2.76x with slightly livelier asymmetric rim beat)
+    let f1 = f0 * 2.765;
+    let rim_a = (TAU * f1 * t).sin();
+    let rim_b = (TAU * (f1 + beat_hz * 1.85) * t).sin();
+    let rim = (rim_a * 0.55 + rim_b * 0.45) * (-t * (decay * 0.92)).exp() * 0.30;
+
+    // 3. Upper bronze shimmer partial (~5.26x, fades earlier leaving pure warm hum)
+    let f2 = f0 * 5.26;
+    let shim_a = (TAU * f2 * t).sin();
+    let shim_b = (TAU * (f2 + beat_hz * 2.6) * t).sin();
+    let shim = (shim_a * 0.55 + shim_b * 0.45) * (-t * (decay * 1.85)).exp() * 0.11;
+
+    // 4. Brief airy upper bloom on initial mallet contact (~8.12x)
+    let air = (TAU * (f0 * 8.12) * t).sin() * (-t * (decay * 4.5)).exp() * 0.04;
+
+    (felt_thud + (hum + rim + shim + air) * bloom) * tail
 }
 
 impl SoundBank {
@@ -112,39 +130,14 @@ impl SoundBank {
                 ((TAU * 1320.0 * t).sin() * 0.7 + (TAU * 2640.0 * t).sin() * 0.3) * env * 0.36
             }),
             ambient: [
-                // 0. Distant 3-note pentatonic glass/brass wind-chime flutter (C6 -> E6 -> G6)
-                synth_sound(2.8, |t, u| {
-                    let tail = (1.0 - ((u - 0.85) / 0.15).clamp(0.0, 1.0)).powi(2);
-                    (chime_note(t, 0.02, 1046.5, 1.85, 0.42)
-                        + chime_note(t, 0.34, 1318.5, 2.05, 0.34)
-                        + chime_note(t, 0.78, 1568.0, 2.25, 0.28))
-                        * tail
-                }),
-                // 1. Soft breeze 2-note descending wind chime (D6 -> A5)
-                synth_sound(3.0, |t, u| {
-                    let tail = (1.0 - ((u - 0.85) / 0.15).clamp(0.0, 1.0)).powi(2);
-                    (chime_note(t, 0.02, 1174.7, 1.75, 0.40)
-                        + chime_note(t, 0.52, 880.0, 1.55, 0.44))
-                        * tail
-                }),
-                // 2. Faint delicate brass cat-collar bell double tinkle
-                synth_sound(2.1, |t, u| {
-                    let tail = (1.0 - ((u - 0.82) / 0.18).clamp(0.0, 1.0)).powi(2);
-                    (chime_note(t, 0.01, 2093.0, 2.8, 0.28)
-                        + chime_note(t, 0.15, 2637.0, 3.1, 0.22)
-                        + chime_note(t, 0.16, 1568.0, 2.4, 0.16))
-                        * tail
-                }),
-                // 3. Distant warm bronze eave-bell resonance (D5 with gentle warm beating)
-                synth_sound(3.5, |t, u| {
-                    let tail = (1.0 - ((u - 0.85) / 0.15).clamp(0.0, 1.0)).powi(2);
-                    let attack = 1.0 - (-t * 20.0).exp();
-                    let beat = 0.85 + 0.15 * (TAU * 1.65 * t).sin();
-                    let s = (TAU * 587.33 * t).sin() * (-t * 1.15).exp() * 0.50
-                        + (TAU * 1175.8 * t).sin() * (-t * 1.55).exp() * 0.22
-                        + (TAU * 1762.0 * t).sin() * (-t * 2.40).exp() * 0.10;
-                    s * attack * beat * tail
-                }),
+                // 0. Deep Root Singing Bowl (F3 174.6 Hz, slow meditative hum)
+                synth_sound(6.0, |t, u| singing_bowl_strike(t, u, 174.61, 1.05, 0.78)),
+                // 1. Warm Heart Singing Bowl (A3 220.0 Hz, classic golden bronze resonance)
+                synth_sound(5.6, |t, u| singing_bowl_strike(t, u, 220.00, 1.35, 0.86)),
+                // 2. Luminous Mid Singing Bowl (C4 261.6 Hz, gentle breathing shimmer)
+                synth_sound(5.2, |t, u| singing_bowl_strike(t, u, 261.63, 1.65, 0.92)),
+                // 3. Delicate Small Singing Bowl (D4 293.7 Hz, clear serene bronze rim)
+                synth_sound(4.8, |t, u| singing_bowl_strike(t, u, 293.66, 1.90, 1.02)),
             ],
         }
     }

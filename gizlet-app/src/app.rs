@@ -485,8 +485,8 @@ impl App {
 
             explain_msg: String::new(),
             explain_timer: 0.0,
-            ambient_sfx_timer: 3.6,
-            ambient_sfx_last: 99,
+            ambient_sfx_timer: 11.5,
+            ambient_sfx_last: 0,
             rng,
         };
         app.reshuffle_tarot();
@@ -1211,7 +1211,7 @@ impl App {
         let step60 = dt * 60.0;
         self.time += dt;
 
-        // Occasional sparse distant wind-chime / faint brass bell ambience (every ~9–21s, subtle volume)
+        // Occasional sparse distant Tibetan singing bowl strikes (every ~11–24s, soft meditative volume)
         self.ambient_sfx_timer -= dt;
         if self.ambient_sfx_timer <= 0.0 {
             let mut variant = (self.rand_u32() as usize) % 4;
@@ -1219,10 +1219,10 @@ impl App {
                 variant = (variant + 1) % 4;
             }
             self.ambient_sfx_last = variant;
-            let pitch = 0.90 + self.rand_f32() * 0.22;
-            let volume = 0.14 + self.rand_f32() * 0.10;
+            let pitch = 0.94 + self.rand_f32() * 0.12;
+            let volume = 0.16 + self.rand_f32() * 0.10;
             sfx.play_ambient(variant, pitch, volume);
-            self.ambient_sfx_timer = 9.0 + self.rand_f32() * 12.0;
+            self.ambient_sfx_timer = 11.0 + self.rand_f32() * 13.0;
         }
 
         // Track live pressed states & pure-fade linger for element-style bottom-right button HUD
@@ -1290,8 +1290,8 @@ impl App {
                     let prev_s = self.splash_t;
                     self.splash_t = (self.splash_t + dt).min(2.25);
                     if prev_s < 0.28 && self.splash_t >= 0.28 {
-                        // Soft welcoming distant wind-chime on app open
-                        sfx.play_ambient(0, 1.0, 0.16);
+                        // Soft welcoming Tibetan singing bowl strike on app open
+                        sfx.play_ambient(1, 1.0, 0.22);
                     }
                     if ctrl.pressed(Button::A) && self.splash_t < 1.35 {
                         self.splash_t = 1.35;
