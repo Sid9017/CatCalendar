@@ -1147,12 +1147,12 @@ impl App {
         match self.screen {
             Screen::Home => {
                 if self.prop_switch_active {
-                    self.prop_switch_t += dt / 1.35;
-                    if !self.prop_switch_batted && self.prop_switch_t >= 0.11 {
+                    self.prop_switch_t += dt / 1.85;
+                    if !self.prop_switch_batted && self.prop_switch_t >= 0.14 {
                         self.prop_switch_batted = true;
                         sfx.play(Sfx::Card);
                     }
-                    if self.prop_switch_t >= 0.50 {
+                    if self.prop_switch_t >= 0.46 {
                         self.home_prop = self.prop_switch_to;
                     }
                     if self.prop_switch_t >= 1.0 {

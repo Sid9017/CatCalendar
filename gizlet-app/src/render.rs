@@ -33,6 +33,11 @@ pub struct Assets {
     pub cat_head: ffi::Texture2D,
     pub prop_compass: ffi::Texture2D,
     pub prop_tarot: ffi::Texture2D,
+    // Hand-drawn prop-switch full-frame JPEG sprite atlases (toss 6x4=24f, fetch 7x4=28f)
+    pub anim_compass_toss: ffi::Texture2D,
+    pub anim_compass_fetch: ffi::Texture2D,
+    pub anim_tarot_toss: ffi::Texture2D,
+    pub anim_tarot_fetch: ffi::Texture2D,
     // Scrolls
     pub scroll_blue_plain: ffi::Texture2D,
     pub scroll_blue_art: ffi::Texture2D,
@@ -240,6 +245,10 @@ impl Assets {
             cat_head: load_tex(root, "images/rig/cat-head.png"),
             prop_compass: load_tex(root, "images/rig/prop-compass.png"),
             prop_tarot: load_tex(root, "images/rig/prop-tarot.png"),
+            anim_compass_toss: load_tex(root, "images/rig/prop-compass-toss-atlas.jpg"),
+            anim_compass_fetch: load_tex(root, "images/rig/prop-compass-fetch-atlas.jpg"),
+            anim_tarot_toss: load_tex(root, "images/rig/prop-tarot-toss-atlas.jpg"),
+            anim_tarot_fetch: load_tex(root, "images/rig/prop-tarot-fetch-atlas.jpg"),
             scroll_blue_plain: load_tex(root, "images/scroll-blue-plain.jpg"),
             scroll_blue_art: load_tex(root, "images/scroll-blue-constellations.jpg"),
             paw_today_stamp: load_tex(root, "images/paw-today-stamp.png"),
@@ -605,9 +614,60 @@ fn draw_rig_part_xform(
     }
 }
 
+fn draw_atlas_frame(tex: ffi::Texture2D, cols: usize, rows: usize, frame: usize) {
+    if tex.id == 0 {
+        return;
+    }
+    let f = frame.min(cols * rows - 1);
+    let c = (f % cols) as f32;
+    let r = (f / cols) as f32;
+    let fw = tex.width as f32 / cols as f32;
+    let fh = tex.height as f32 / rows as f32;
+    let src = ffi::Rectangle { x: c * fw, y: r * fh, width: fw, height: fh };
+    let dst = ffi::Rectangle { x: 0.0, y: 0.0, width: VW, height: VH };
+    unsafe {
+        ffi::DrawTexturePro(tex, src, dst, ffi::Vector2 { x: 0.0, y: 0.0 }, 0.0, col(255, 255, 255, 255));
+    }
+}
+
 fn draw_home(app: &App, a: &Assets) {
-    // Exact 1152x864 rects & anatomical pivots from ui/cat-rig-25d.js & ui/media/rig/rig-manifest.json
-    const S: f32 = 1.0 / 1.8;
+    // When switching props, play the FULL original hand-drawn animation:
+    // Part 1 (0.00..0.46, 24 frames): cat mischievously swipes old prop off desk & ducks head under table!
+    // Part 2 (0.46..1.00, 28 frames): cat peeks up from under table, rises proudly holding new prop & places it down!
+    if app.prop_switch_active {
+        let u = app.prop_switch_t.clamp(0.0, 1.0);
+        if u < 0.46 {
+            let p = (u / 0.46).clamp(0.0, 0.9999);
+            let frame = (p * 24.0) as usize;
+            let tex = match app.prop_switch_from {
+                HomeProp::Divination => a.anim_compass_toss,
+                HomeProp::Tarot => a.anim_tarot_toss,
+            };
+            draw_atlas_frame(tex, 6, 4, frame);
+        } else {
+            let p = ((u - 0.46) / 0.54).clamp(0.0, 0.9999);
+            let frame = (p * 28.0) as usize;
+            let tex = match app.prop_switch_to {
+                HomeProp::Divination => a.anim_compass_fetch,
+                HomeProp::Tarot => a.anim_tarot_fetch,
+            };
+            draw_atlas_frame(tex, 7, 4, frame);
+        }
+
+        // Keep bottom-right element-style fading button HUD cleanly visible on top
+        let ha = app.hud_hint_alpha;
+        if ha > 0.02 {
+            let cy_h = 460.0;
+            let mut rx = 622.0;
+            rx = draw_hud_item_face(a, rx, cy_h, "A", "進入", ha, app.hud_a_down, true);
+            rx = draw_hud_item_shoulder(a, rx, cy_h, "R1", "黃曆", ha, app.hud_r1_down, true);
+            rx = draw_hud_item_shoulder(a, rx, cy_h, "L1", "公曆", ha, app.hud_l1_down, true);
+            let _ = draw_hud_item_dpad(a, rx, cy_h, "換法器", ha, app.hud_dpad_dir, true);
+        }
+        return;
+    }
+
+    // Idle 2.5D breathing cat rig (exact 1152x864 rects & pivots from ui/cat-rig-25d.js)
     const R_TASSEL_BLUE: [f32; 4] = [264.0, 120.0, 312.0, 220.0];
     const R_TASSEL_RED: [f32; 4]  = [840.0, 120.0, 888.0, 220.0];
     const R_EAR_LEFT: [f32; 4]    = [352.0, 268.0, 504.0, 412.0];
@@ -615,239 +675,30 @@ fn draw_home(app: &App, a: &Assets) {
     const R_HEAD: [f32; 4]        = [256.0, 260.0, 896.0, 668.0];
     const R_TORSO: [f32; 4]       = [212.0, 540.0, 940.0, 784.0];
     const R_PAW_LEFT: [f32; 4]    = [310.0, 646.0, 514.0, 784.0];
-    const R_PAW_RAISED: [f32; 4]  = [300.0, 520.0, 592.0, 760.0];
     const R_PROP: [f32; 4]        = [436.0, 590.0, 716.0, 824.0];
-    const R_TABLE_FRONT: [f32; 4] = [172.0, 740.0, 980.0, 864.0];
 
-    let prop_tex_of = |p: HomeProp| match p {
+    let t = app.time;
+    let breath = (t * 1.65).sin();
+    let sway_l = (t * 1.25).sin() * 2.8;
+    let sway_r = -sway_l * 0.9;
+    let ear_tw = if (t % 4.6) < 0.22 { ((t % 4.6) * 28.0).sin() * 4.5 } else { 0.0 };
+    let head_ty = breath * 1.8;
+    let head_rot = (t * 0.65).sin() * 1.15;
+
+    draw_tex_fit(a.bg_paper, 0.0, 0.0, VW, VH, col(255, 255, 255, 255));
+    draw_rig_part(a.tassel_blue, R_TASSEL_BLUE, [287.0, 122.0], 0.0, 0.0, sway_l, col(255, 255, 255, 255));
+    draw_rig_part(a.tassel_red,  R_TASSEL_RED,  [864.0, 122.0], 0.0, 0.0, sway_r, col(255, 255, 255, 255));
+    draw_rig_part(a.cat_torso,    R_TORSO,    [576.0, 686.0], 0.0, breath * 0.85, 0.0, col(255, 255, 255, 255));
+    draw_rig_part(a.cat_paw_left, R_PAW_LEFT, [436.0, 738.0], 0.0, breath * 0.45, 0.0, col(255, 255, 255, 255));
+    draw_rig_part(a.cat_ear_left,  R_EAR_LEFT,  [442.0, 354.0], 0.0, head_ty, head_rot - ear_tw, col(255, 255, 255, 255));
+    draw_rig_part(a.cat_ear_right, R_EAR_RIGHT, [712.0, 350.0], 0.0, head_ty, head_rot + ear_tw * 0.5, col(255, 255, 255, 255));
+    draw_rig_part(a.cat_head, R_HEAD, [576.0, 480.0], 0.0, head_ty, head_rot, col(255, 255, 255, 255));
+
+    let prop_tex = match app.home_prop {
         HomeProp::Divination => a.prop_compass,
         HomeProp::Tarot => a.prop_tarot,
     };
-
-    let t = app.time;
-    let mut breath = (t * 1.65).sin();
-    let mut sway_l = (t * 1.25).sin() * 2.8;
-    let mut sway_r = -sway_l * 0.9;
-    let ear_tw = if (t % 4.6) < 0.22 { ((t % 4.6) * 28.0).sin() * 4.5 } else { 0.0 };
-
-    let mut cat_duck_y = 0.0_f32;
-    let mut head_tx = 0.0_f32;
-    let mut head_ty = breath * 1.8;
-    let mut head_rot = (t * 0.65).sin() * 1.15;
-    let mut ear_l_rot = head_rot - ear_tw;
-    let mut ear_r_rot = head_rot + ear_tw * 0.5;
-
-    let mut both_open = false;
-    let mut rest_alpha = 1.0_f32;
-    let mut raised_l_alpha = 0.0_f32;
-    let mut raised_r_alpha = 0.0_f32;
-    let mut table_alpha = 0.0_f32;
-    let mut prop_behind_table = false;
-
-    let mut prop_tex = prop_tex_of(app.home_prop);
-    let mut prop_tx = 0.0_f32;
-    let mut prop_ty = 0.0_f32;
-    let mut prop_sx = 1.0_f32;
-    let mut prop_sy = 1.0_f32;
-    let mut prop_rot = 0.0_f32;
-    let mut prop_alpha = 1.0_f32;
-
-    // Raised paw placement (in virtual 640x480 offsets)
-    let mut paw_l_dx = 0.0_f32;
-    let mut paw_l_dy = 0.0_f32;
-    let mut paw_l_rot = 0.0_f32;
-    let mut paw_r_dx = 0.0_f32;
-    let mut paw_r_dy = 0.0_f32;
-    let mut paw_r_rot = 0.0_f32;
-
-    if app.prop_switch_active {
-        let u = app.prop_switch_t.clamp(0.0, 1.0);
-        sway_l = (u * std::f32::consts::PI * 3.0).sin() * 3.8;
-        sway_r = -sway_l;
-        breath = 0.0;
-
-        if u < 0.28 {
-            // PHASE 1 (0.00..0.28): Mischievous left paw swipes across table batting old prop off right edge!
-            let p = u / 0.28;
-            let env = (p * std::f32::consts::PI).sin();
-            let sp = smoothstep(0.06, 0.86, p);
-            rest_alpha = 1.0 - smoothstep(0.02, 0.14, p) * (1.0 - smoothstep(0.84, 0.98, p));
-            raised_l_alpha = smoothstep(0.04, 0.16, p) * (1.0 - smoothstep(0.82, 0.98, p));
-            paw_l_dx = lerp(-8.0, 74.0, sp);
-            paw_l_dy = lerp(8.0, 42.0, sp) - (sp * std::f32::consts::PI).sin() * 16.0;
-            paw_l_rot = lerp(-8.0, 32.0, sp);
-
-            let hit = ((p - 0.38) / 0.62).clamp(0.0, 1.0);
-            let hit_ease = hit * hit * (1.6 - 0.6 * hit);
-            prop_tex = prop_tex_of(app.prop_switch_from);
-            prop_tx = hit_ease * 560.0 * S;
-            prop_ty = (-(hit * std::f32::consts::PI).sin() * 52.0 + hit * hit * 110.0) * S;
-            prop_rot = hit_ease * 34.0;
-            prop_sx = lerp(1.0, 0.84, hit);
-            prop_sy = prop_sx;
-            prop_alpha = 1.0 - smoothstep(0.72, 1.0, hit);
-
-            head_tx = 8.0 * S * env;
-            head_ty = 5.0 * S * env;
-            head_rot = 3.2 * env;
-            ear_l_rot = head_rot - 2.5 * env;
-            ear_r_rot = head_rot + 2.0 * env;
-        } else if u < 0.54 {
-            // PHASE 2 (0.28..0.54): Duck smoothly down behind teal tablecloth & rummage under desk!
-            let p = (u - 0.28) / 0.26;
-            let duck_down = smoothstep(0.0, 0.62, p);
-            let rummage = smoothstep(0.50, 1.0, p);
-            let wig = ((p - 0.50) * std::f32::consts::PI * 5.0).sin() * rummage;
-            cat_duck_y = (duck_down * 384.0 + ((p - 0.50) * std::f32::consts::PI * 7.0).sin() * 8.0 * rummage) * S;
-            table_alpha = smoothstep(0.0, 0.18, p);
-            prop_alpha = 0.0;
-            rest_alpha = 1.0 - smoothstep(0.05, 0.35, p);
-            both_open = p > 0.35;
-
-            head_tx = wig * 16.0 * S;
-            head_ty = cat_duck_y;
-            head_rot = wig * 4.5;
-            ear_l_rot = head_rot + (3.5 * duck_down + wig * 3.5);
-            ear_r_rot = head_rot + (3.5 * duck_down - wig * 3.5);
-        } else if u < 0.86 {
-            // PHASE 3 (0.54..0.86): Rise up from under table cradling new prop with BOTH paws!
-            let p = (u - 0.54) / 0.32;
-            let r_u = (p / 0.64).clamp(0.0, 1.0);
-            let rise = 1.0 - (1.0 - r_u).powi(3);
-            let present_bob = (((p - 0.52) / 0.48).clamp(0.0, 1.0) * std::f32::consts::PI).sin();
-            cat_duck_y = (lerp(384.0, 0.0, rise) - present_bob * 8.0) * S;
-            table_alpha = 1.0;
-            both_open = true;
-            rest_alpha = 0.0;
-
-            let e_u = (p / 0.70).clamp(0.0, 1.0);
-            let prop_emerge = 1.0 - (1.0 - e_u).powi(3);
-            let hold_y = (lerp(190.0, -54.0, prop_emerge) - present_bob * 10.0) * S;
-            raised_l_alpha = smoothstep(0.16, 0.34, p);
-            raised_r_alpha = raised_l_alpha;
-            paw_l_dx = -16.0;
-            paw_l_dy = hold_y + 18.0;
-            paw_l_rot = 12.0;
-            paw_r_dx = 16.0;
-            paw_r_dy = hold_y + 18.0;
-            paw_r_rot = -12.0;
-
-            prop_tex = prop_tex_of(app.prop_switch_to);
-            prop_tx = 0.0;
-            prop_ty = hold_y;
-            prop_sx = lerp(0.90, 1.06, prop_emerge) + present_bob * 0.025;
-            prop_sy = prop_sx;
-            prop_rot = (p * std::f32::consts::PI * 2.0).sin() * 1.6;
-            prop_alpha = smoothstep(0.10, 0.28, p);
-            prop_behind_table = p < 0.38;
-
-            head_ty = cat_duck_y - present_bob * 5.0 * S;
-            head_rot = (p * std::f32::consts::PI * 2.0).sin() * 2.0;
-            ear_l_rot = head_rot - 2.5 * present_bob;
-            ear_r_rot = head_rot + 2.5 * present_bob;
-        } else {
-            // PHASE 4 (0.86..1.00): Gently place new prop onto table with cushion bounce & return paws to rest!
-            let p = (u - 0.86) / 0.14;
-            let place = smoothstep(0.0, 0.78, p);
-            let cushion = (((p - 0.62) / 0.38).clamp(0.0, 1.0) * std::f32::consts::PI).sin();
-            table_alpha = 1.0 - smoothstep(0.35, 0.85, p);
-            both_open = p < 0.58;
-            rest_alpha = smoothstep(0.42, 0.86, p);
-
-            let hold_y = lerp(-54.0, 4.0, place) * S;
-            let spread = lerp(16.0, 38.0, place);
-            raised_l_alpha = 1.0 - smoothstep(0.34, 0.74, p);
-            raised_r_alpha = raised_l_alpha;
-            paw_l_dx = -spread;
-            paw_l_dy = hold_y + 18.0;
-            paw_l_rot = 12.0;
-            paw_r_dx = spread;
-            paw_r_dy = hold_y + 18.0;
-            paw_r_rot = -12.0;
-
-            prop_tex = prop_tex_of(app.prop_switch_to);
-            prop_ty = lerp(-54.0, 0.0, place) * S;
-            prop_sx = lerp(1.06, 1.0, place) + cushion * 0.035;
-            prop_sy = lerp(1.06, 1.0, place) - cushion * 0.03;
-            prop_alpha = 1.0;
-            prop_behind_table = false;
-            head_ty = 0.0;
-            head_rot = 0.0;
-            ear_l_rot = 0.0;
-            ear_r_rot = 0.0;
-        }
-    }
-
-    // 1. Background paper with hanging scrolls & teal tablecloth
-    draw_tex_fit(a.bg_paper, 0.0, 0.0, VW, VH, col(255, 255, 255, 255));
-
-    // 2. Twin pendulum scroll tassels anchored at cord knots [287, 122] and [864, 122]
-    draw_rig_part(a.tassel_blue, R_TASSEL_BLUE, [287.0, 122.0], 0.0, 0.0, sway_l, col(255, 255, 255, 255));
-    draw_rig_part(a.tassel_red,  R_TASSEL_RED,  [864.0, 122.0], 0.0, 0.0, sway_r, col(255, 255, 255, 255));
-
-    // 3. Orange cat torso + resting left paw
-    let torso_tex = if both_open && a.cat_torso_both_open.id != 0 { a.cat_torso_both_open } else { a.cat_torso };
-    draw_rig_part(torso_tex, R_TORSO, [576.0, 686.0], head_tx * 0.4, cat_duck_y + breath * 0.85, 0.0, col(255, 255, 255, 255));
-    if rest_alpha > 0.01 {
-        draw_rig_part(a.cat_paw_left, R_PAW_LEFT, [436.0, 738.0], 0.0, cat_duck_y + breath * 0.45, 0.0, col_a(255, 255, 255, rest_alpha));
-    }
-
-    // 4. Ears behind head crown
-    draw_rig_part(a.cat_ear_left,  R_EAR_LEFT,  [442.0, 354.0], head_tx, head_ty, ear_l_rot, col(255, 255, 255, 255));
-    draw_rig_part(a.cat_ear_right, R_EAR_RIGHT, [712.0, 350.0], head_tx, head_ty, ear_r_rot, col(255, 255, 255, 255));
-
-    // 5. Spherical cat head
-    draw_rig_part(a.cat_head, R_HEAD, [576.0, 480.0], head_tx, head_ty, head_rot, col(255, 255, 255, 255));
-
-    // 6. Prop + raised paws + foreground teal tablecloth depth masking (matches cat-rig-25d.js!)
-    let draw_raised_paws = || {
-        if raised_l_alpha > 0.01 {
-            draw_rig_part_xform(
-                a.cat_paw_raised,
-                R_PAW_RAISED,
-                [446.0, 660.0],
-                paw_l_dx,
-                paw_l_dy,
-                1.0,
-                1.0,
-                paw_l_rot,
-                false,
-                col_a(255, 255, 255, raised_l_alpha),
-            );
-        }
-        if raised_r_alpha > 0.01 {
-            // Mirror left raised paw horizontally around screen center (1152 - x) for right paw cradle!
-            const R_PAW_RAISED_R: [f32; 4] = [560.0, 520.0, 852.0, 760.0];
-            draw_rig_part_xform(
-                a.cat_paw_raised,
-                R_PAW_RAISED_R,
-                [706.0, 660.0],
-                paw_r_dx,
-                paw_r_dy,
-                1.0,
-                1.0,
-                paw_r_rot,
-                true,
-                col_a(255, 255, 255, raised_r_alpha),
-            );
-        }
-    };
-
-    if prop_behind_table {
-        if prop_alpha > 0.01 {
-            draw_rig_part_xform(prop_tex, R_PROP, [576.0, 707.0], prop_tx, prop_ty, prop_sx, prop_sy, prop_rot, false, col_a(255, 255, 255, prop_alpha));
-        }
-        draw_raised_paws();
-    }
-    if table_alpha > 0.01 {
-        draw_rig_part(a.table_front, R_TABLE_FRONT, [576.0, 802.0], 0.0, 0.0, 0.0, col_a(255, 255, 255, table_alpha));
-    }
-    if !prop_behind_table {
-        if prop_alpha > 0.01 {
-            draw_rig_part_xform(prop_tex, R_PROP, [576.0, 707.0], prop_tx, prop_ty, prop_sx, prop_sy, prop_rot, false, col_a(255, 255, 255, prop_alpha));
-        }
-        draw_raised_paws();
-    }
+    draw_rig_part(prop_tex, R_PROP, [576.0, 707.0], 0.0, 0.0, 0.0, col(255, 255, 255, 255));
 
     // Bottom-right element-style fading R36S actionable button HUD
     let ha = app.hud_hint_alpha;
