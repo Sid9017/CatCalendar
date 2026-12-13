@@ -22,6 +22,7 @@ const VH: f32 = 480.0;
 pub struct Assets {
     pub font_zh: ffi::Font,
     pub font_zh_sm: ffi::Font,
+    pub font_zh_hero: ffi::Font,
     pub font_en: ffi::Font,
     // Home 2.5D rig
     pub bg_paper: ffi::Texture2D,
@@ -361,13 +362,18 @@ impl Assets {
         };
         let font_zh = load_zh_size(44, &mut cps);
         let font_zh_sm = load_zh_size(22, &mut cps);
+        let mut hero_cps: Vec<i32> = "初十廿卅一二三四五六七八九甲乙丙丁戊己庚辛壬癸子丑寅卯辰巳午未申酉戌亥年聖笑陰杯"
+            .chars()
+            .map(|c| c as i32)
+            .collect();
+        let font_zh_hero = load_zh_size(160, &mut hero_cps);
 
         let mut en_cps: Vec<i32> = (0x20..=0x7E).collect();
         en_cps.extend_from_slice(&[0x00B7, 0x2022, 0x00D7, 0x2014]); // · • × —
         let en_path = root.join("fonts/grenze-gotisch.ttf");
         let en_c = CString::new(en_path.to_string_lossy().as_bytes()).unwrap();
         let font_en = unsafe {
-            let mut f = ffi::LoadFontEx(en_c.as_ptr(), 48, en_cps.as_mut_ptr(), en_cps.len() as i32);
+            let mut f = ffi::LoadFontEx(en_c.as_ptr(), 72, en_cps.as_mut_ptr(), en_cps.len() as i32);
             if f.texture.id != 0 {
                 ffi::GenTextureMipmaps(&mut f.texture);
                 ffi::SetTextureFilter(f.texture, ffi::TextureFilter::TEXTURE_FILTER_TRILINEAR as i32);
@@ -380,6 +386,7 @@ impl Assets {
         Self {
             font_zh,
             font_zh_sm,
+            font_zh_hero,
             font_en,
             bg_paper: load_tex(root, "images/rig/bg-paper.jpg"),
             table_front: load_tex(root, "images/rig/table-front.png"),
@@ -1384,8 +1391,8 @@ fn draw_red_scroll(app: &App, a: &Assets) {
             ffi::DrawRectangleRounded(ffi::Rectangle { x: 606.0 - seal_w, y: 29.0, width: seal_w, height: 26.0 }, 0.15, 2, gold_fill);
         }
         draw_text_center(a.font_zh_sm, "金匱黃道", 606.0 - seal_w * 0.5, 33.5, 17.0, 1.5, red_ink);
-        let (yw, _) = measure_text(a.font_zh, yr_gz, 26.0, 2.0);
-        draw_text(a.font_zh, yr_gz, 606.0 - seal_w - 12.0 - yw, 27.0, 26.0, 2.0, gold);
+        let (yw, _) = measure_text(a.font_zh_hero, yr_gz, 26.0, 2.0);
+        draw_text(a.font_zh_hero, yr_gz, 606.0 - seal_w - 12.0 - yw, 27.0, 26.0, 2.0, gold);
         let (mdw, _) = measure_text(a.font_zh_sm, &md_gz, 21.0, 2.0);
         draw_text(a.font_zh_sm, &md_gz, 606.0 - mdw, 60.0, 21.0, 2.0, gold);
 
@@ -1399,7 +1406,7 @@ fn draw_red_scroll(app: &App, a: &Assets) {
             ffi::DrawRectangleRounded(ffi::Rectangle { x: hero_cx - 56.0, y: 114.0, width: 112.0, height: 23.0 }, 0.15, 2, gold_fill);
         }
         draw_text_center(a.font_zh_sm, &format!("農曆 · {l_mon}"), hero_cx, 117.5, 15.5, 1.2, red_ink);
-        draw_text_center(a.font_zh, &l_day, hero_cx, 144.0, 66.0, 4.0, gold);
+        draw_text_center(a.font_zh_hero, &l_day, hero_cx, 144.0, 66.0, 4.0, gold);
         draw_text_center(a.font_zh_sm, &format!("公曆 {y} 年 {m} 月 {d} 日"), hero_cx, 217.0, 16.5, 1.0, gold);
         unsafe {
             ffi::DrawLineEx(ffi::Vector2 { x: 242.0, y: 247.0 }, ffi::Vector2 { x: 484.0, y: 247.0 }, 1.6, col_a(232, 204, 124, 0.56 * ink));
@@ -1859,9 +1866,9 @@ fn draw_bazi_chart(app: &App, a: &Assets) {
                 }
                 draw_text(a.font_zh, p.key, x + 8.0, by + 10.0, 15.0, 0.4, ink);
                 draw_text(a.font_zh, p.god, x + pw - 36.0, by + 10.0, 15.0, 0.4, ink);
-                draw_text_center(a.font_zh, STEMS[p.s], x + pw * 0.5, by + 64.0, 48.0, 0.0, ink);
+                draw_text_center(a.font_zh_hero, STEMS[p.s], x + pw * 0.5, by + 64.0, 48.0, 0.0, ink);
                 draw_text_center(a.font_zh, p.code, x + pw * 0.5, by + 148.0, 14.0, 0.4, col_a(33, 28, 23, w2));
-                draw_text_center(a.font_zh, BRANCHES[p.b], x + pw * 0.44, by + 206.0, 48.0, 0.0, ink);
+                draw_text_center(a.font_zh_hero, BRANCHES[p.b], x + pw * 0.44, by + 206.0, 48.0, 0.0, ink);
                 let hid = hidden_gods_str(d.pillars[1].s, p.b);
                 draw_text_vertical(a.font_zh, &hid, x + pw - 16.0, by + 190.0, 14.5, 17.0, ink);
                 draw_text_center(a.font_zh, p.nayin, x + pw * 0.5, by + 296.0, 14.5, 0.4, col_a(31, 26, 21, w2));
