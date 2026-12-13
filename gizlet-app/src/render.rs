@@ -31,13 +31,9 @@ pub struct Assets {
     pub cat_ear_left: ffi::Texture2D,
     pub cat_ear_right: ffi::Texture2D,
     pub cat_head: ffi::Texture2D,
+    pub expr_eyes: ffi::Texture2D,
     pub prop_compass: ffi::Texture2D,
     pub prop_tarot: ffi::Texture2D,
-    // Hand-drawn prop-switch full-frame JPEG sprite atlases (toss 6x4=24f, fetch 7x4=28f)
-    pub anim_compass_toss: ffi::Texture2D,
-    pub anim_compass_fetch: ffi::Texture2D,
-    pub anim_tarot_toss: ffi::Texture2D,
-    pub anim_tarot_fetch: ffi::Texture2D,
     // Scrolls
     pub scroll_blue_plain: ffi::Texture2D,
     pub scroll_blue_art: ffi::Texture2D,
@@ -63,6 +59,9 @@ pub struct Assets {
     pub tarot_bell: ffi::Texture2D,
     pub tarot_hourglass: ffi::Texture2D,
     pub tarot_book: ffi::Texture2D,
+    // Procedural analytical Gaussian volumetric VFX textures (true Hearthstone golden aura & soft glow orbs!)
+    pub tarot_aura_tex: ffi::Texture2D,
+    pub glow_orb_tex: ffi::Texture2D,
 }
 
 fn screen_dims() -> (f32, f32) {
@@ -73,6 +72,143 @@ fn screen_dims() -> (f32, f32) {
             (ffi::GetScreenWidth().max(1) as f32, ffi::GetScreenHeight().max(1) as f32)
         }
     }
+}
+
+/// Decode expr-eyes.jpg (2 stacked 272x96 halves: top=mischievous squint, bottom=happy ^_^ smile)
+/// and feather the outer edges smoothly to alpha=0 so it blends seamlessly onto cat-head.png!
+fn load_expr_eyes_feathered(root: &Path, rel: &str) -> ffi::Texture2D {
+    let p = root.join(rel);
+    let Ok(bytes) = std::fs::read(&p) else {
+        return ffi::Texture2D { id: 0, width: 0, height: 0, mipmaps: 0, format: 0 };
+    };
+    let mut dec = zune_jpeg::JpegDecoder::new(&bytes);
+    let Ok(rgb) = dec.decode() else {
+        return ffi::Texture2D { id: 0, width: 0, height: 0, mipmaps: 0, format: 0 };
+    };
+    let Some(info) = dec.info() else {
+        return ffi::Texture2D { id: 0, width: 0, height: 0, mipmaps: 0, format: 0 };
+    };
+    let w = info.width as usize;
+    let h = info.height as usize;
+    let half_h = (h / 2).max(1) as f32;
+    let mut rgba = vec![0u8; w * h * 4];
+    for y in 0..h {
+        let local_y = (y % (h / 2).max(1)) as f32;
+        let ny = (local_y / half_h - 0.5) * 2.0; // -1..1
+        for x in 0..w {
+            let nx = (x as f32 / w as f32 - 0.5) * 2.0; // -1..1
+            let rx = (1.0 - nx.abs()).clamp(0.0, 1.0);
+            let ry = (1.0 - ny.abs()).clamp(0.0, 1.0);
+            let ax = (rx / 0.16).clamp(0.0, 1.0);
+            let ay = (ry / 0.22).clamp(0.0, 1.0);
+            let a = (ax * ax * (3.0 - 2.0 * ax)) * (ay * ay * (3.0 - 2.0 * ay));
+            let si = (y * w + x) * 3;
+            let di = (y * w + x) * 4;
+            rgba[di] = rgb[si];
+            rgba[di + 1] = rgb[si + 1];
+            rgba[di + 2] = rgb[si + 2];
+            rgba[di + 3] = (a * 255.0) as u8;
+        }
+    }
+    let img = ffi::Image {
+        data: rgba.as_mut_ptr() as *mut std::ffi::c_void,
+        width: w as i32,
+        height: h as i32,
+        mipmaps: 1,
+        format: ffi::PixelFormat::PIXELFORMAT_UNCOMPRESSED_R8G8B8A8 as i32,
+    };
+    let tex = unsafe { ffi::LoadTextureFromImage(img) };
+    if tex.id != 0 {
+        unsafe { ffi::SetTextureFilter(tex, ffi::TextureFilter::TEXTURE_FILTER_BILINEAR as i32); }
+    }
+    tex
+}
+
+/// Pre-bake a smooth analytical multi-sigma Gaussian volumetric golden card aura matching Hearthstone's iconic glow!
+/// Canvas: 180x260 with the card footprint centered at (72x139) -> generous 54px/60px seamless blur margin on all sides.
+fn make_tarot_aura_tex() -> ffi::Texture2D {
+    let w: usize = 180;
+    let h: usize = 260;
+    let cx = w as f32 * 0.5;
+    let cy = h as f32 * 0.5;
+    let bx = 37.0_f32; // half-width of card inside aura texture
+    let by = 70.5_f32; // half-height of card inside aura texture
+    let rad = 7.0_f32;
+    let mut rgba = vec![0u8; w * h * 4];
+    for y in 0..h {
+        let py = (y as f32 + 0.5 - cy).abs();
+        for x in 0..w {
+            let px = (x as f32 + 0.5 - cx).abs();
+            // Exact signed distance outside rounded card rectangle
+            let qx = (px - (bx - rad)).max(0.0);
+            let qy = (py - (by - rad)).max(0.0);
+            let d = (qx * qx + qy * qy).sqrt() - rad;
+            let dist = d.max(0.0);
+            // 3-layer Gaussian bloom matching CSS box-shadow:
+            //   0 0 10px #fff4b2, 0 0 20px #ffbe30, 0 0 34px #ff8612
+            let g_tight = (-(dist / 7.5).powi(2)).exp();
+            let g_mid   = (-(dist / 18.0).powi(2)).exp();
+            let g_wide  = (-(dist / 34.0).powi(2)).exp();
+            // Smooth radial outer fade so texture bounds never clip
+            let edge_x = ((cx - px) / 14.0).clamp(0.0, 1.0);
+            let edge_y = ((cy - py) / 14.0).clamp(0.0, 1.0);
+            let edge_mask = edge_x * edge_y;
+
+            let r = (255.0 * g_tight * 0.82 + 255.0 * g_mid * 0.68 + 255.0 * g_wide * 0.44).min(255.0);
+            let g = (244.0 * g_tight * 0.82 + 188.0 * g_mid * 0.68 + 132.0 * g_wide * 0.44).min(255.0);
+            let b = (176.0 * g_tight * 0.82 +  46.0 * g_mid * 0.68 +  18.0 * g_wide * 0.44).min(255.0);
+            let a = ((g_tight * 0.72 + g_mid * 0.54 + g_wide * 0.34).min(1.0) * edge_mask * 255.0) as u8;
+            let di = (y * w + x) * 4;
+            rgba[di] = r as u8;
+            rgba[di + 1] = g as u8;
+            rgba[di + 2] = b as u8;
+            rgba[di + 3] = a;
+        }
+    }
+    let img = ffi::Image {
+        data: rgba.as_mut_ptr() as *mut std::ffi::c_void,
+        width: w as i32,
+        height: h as i32,
+        mipmaps: 1,
+        format: ffi::PixelFormat::PIXELFORMAT_UNCOMPRESSED_R8G8B8A8 as i32,
+    };
+    let tex = unsafe { ffi::LoadTextureFromImage(img) };
+    if tex.id != 0 {
+        unsafe { ffi::SetTextureFilter(tex, ffi::TextureFilter::TEXTURE_FILTER_BILINEAR as i32); }
+    }
+    tex
+}
+
+/// Pre-bake a 32x32 soft radial Gaussian glow orb for rising Hearthstone embers & warm wisps!
+fn make_glow_orb_tex() -> ffi::Texture2D {
+    let n: usize = 32;
+    let c = n as f32 * 0.5;
+    let mut rgba = vec![0u8; n * n * 4];
+    for y in 0..n {
+        for x in 0..n {
+            let dx = (x as f32 + 0.5 - c) / c;
+            let dy = (y as f32 + 0.5 - c) / c;
+            let r2 = dx * dx + dy * dy;
+            let a = if r2 >= 1.0 { 0.0 } else { (-r2 * 4.8).exp() * (1.0 - r2) };
+            let di = (y * n + x) * 4;
+            rgba[di] = 255;
+            rgba[di + 1] = 255;
+            rgba[di + 2] = 255;
+            rgba[di + 3] = (a.clamp(0.0, 1.0) * 255.0) as u8;
+        }
+    }
+    let img = ffi::Image {
+        data: rgba.as_mut_ptr() as *mut std::ffi::c_void,
+        width: n as i32,
+        height: n as i32,
+        mipmaps: 1,
+        format: ffi::PixelFormat::PIXELFORMAT_UNCOMPRESSED_R8G8B8A8 as i32,
+    };
+    let tex = unsafe { ffi::LoadTextureFromImage(img) };
+    if tex.id != 0 {
+        unsafe { ffi::SetTextureFilter(tex, ffi::TextureFilter::TEXTURE_FILTER_BILINEAR as i32); }
+    }
+    tex
 }
 
 fn load_tex(root: &Path, rel: &str) -> ffi::Texture2D {
@@ -243,12 +379,9 @@ impl Assets {
             cat_ear_left: load_tex(root, "images/rig/cat-ear-left.png"),
             cat_ear_right: load_tex(root, "images/rig/cat-ear-right.png"),
             cat_head: load_tex(root, "images/rig/cat-head.png"),
+            expr_eyes: load_expr_eyes_feathered(root, "images/rig/expr-eyes.jpg"),
             prop_compass: load_tex(root, "images/rig/prop-compass.png"),
             prop_tarot: load_tex(root, "images/rig/prop-tarot.png"),
-            anim_compass_toss: load_tex(root, "images/rig/prop-compass-toss-atlas.jpg"),
-            anim_compass_fetch: load_tex(root, "images/rig/prop-compass-fetch-atlas.jpg"),
-            anim_tarot_toss: load_tex(root, "images/rig/prop-tarot-toss-atlas.jpg"),
-            anim_tarot_fetch: load_tex(root, "images/rig/prop-tarot-fetch-atlas.jpg"),
             scroll_blue_plain: load_tex(root, "images/scroll-blue-plain.jpg"),
             scroll_blue_art: load_tex(root, "images/scroll-blue-constellations.jpg"),
             paw_today_stamp: load_tex(root, "images/paw-today-stamp.png"),
@@ -271,6 +404,8 @@ impl Assets {
             tarot_bell: load_tex(root, "images/tarot/tarot-prop-bell.png"),
             tarot_hourglass: load_tex(root, "images/tarot/tarot-prop-hourglass.png"),
             tarot_book: load_tex(root, "images/tarot/tarot-prop-book.png"),
+            tarot_aura_tex: make_tarot_aura_tex(),
+            glow_orb_tex: make_glow_orb_tex(),
         }
     }
 }
@@ -614,60 +749,41 @@ fn draw_rig_part_xform(
     }
 }
 
-fn draw_atlas_frame(tex: ffi::Texture2D, cols: usize, rows: usize, frame: usize) {
-    if tex.id == 0 {
+/// Draw either top half (half=0: mischievous squint) or bottom half (half=1: happy ^_^ smile) of expr-eyes.jpg
+/// aligned cleanly onto cat-head.png's eye region [440, 416, 712, 512].
+fn draw_expr_eyes(
+    tex: ffi::Texture2D,
+    half: usize,
+    dx: f32,
+    dy: f32,
+    rot_deg: f32,
+    alpha: f32,
+) {
+    if tex.id == 0 || alpha <= 0.01 {
         return;
     }
-    let f = frame.min(cols * rows - 1);
-    let c = (f % cols) as f32;
-    let r = (f / cols) as f32;
-    let fw = tex.width as f32 / cols as f32;
-    let fh = tex.height as f32 / rows as f32;
-    let src = ffi::Rectangle { x: c * fw, y: r * fh, width: fw, height: fh };
-    let dst = ffi::Rectangle { x: 0.0, y: 0.0, width: VW, height: VH };
+    const S: f32 = 1.0 / 1.8;
+    const R_EYES: [f32; 4] = [440.0, 416.0, 712.0, 512.0];
+    const P_HEAD: [f32; 2] = [576.0, 480.0];
+    let x = R_EYES[0] * S;
+    let y = R_EYES[1] * S;
+    let w = (R_EYES[2] - R_EYES[0]) * S;
+    let h = (R_EYES[3] - R_EYES[1]) * S;
+    let px = P_HEAD[0] * S;
+    let py = P_HEAD[1] * S;
+    let sh = tex.height as f32 * 0.5;
+    let src = ffi::Rectangle { x: 0.0, y: if half == 0 { 0.0 } else { sh }, width: tex.width as f32, height: sh };
+    let dst = ffi::Rectangle { x: px + dx, y: py + dy, width: w, height: h };
+    let origin = ffi::Vector2 { x: px - x, y: py - y };
     unsafe {
-        ffi::DrawTexturePro(tex, src, dst, ffi::Vector2 { x: 0.0, y: 0.0 }, 0.0, col(255, 255, 255, 255));
+        ffi::DrawTexturePro(tex, src, dst, origin, rot_deg, col_a(255, 255, 255, alpha));
     }
 }
 
 fn draw_home(app: &App, a: &Assets) {
-    // When switching props, play the FULL original hand-drawn animation:
-    // Part 1 (0.00..0.46, 24 frames): cat mischievously swipes old prop off desk & ducks head under table!
-    // Part 2 (0.46..1.00, 28 frames): cat peeks up from under table, rises proudly holding new prop & places it down!
-    if app.prop_switch_active {
-        let u = app.prop_switch_t.clamp(0.0, 1.0);
-        if u < 0.46 {
-            let p = (u / 0.46).clamp(0.0, 0.9999);
-            let frame = (p * 24.0) as usize;
-            let tex = match app.prop_switch_from {
-                HomeProp::Divination => a.anim_compass_toss,
-                HomeProp::Tarot => a.anim_tarot_toss,
-            };
-            draw_atlas_frame(tex, 6, 4, frame);
-        } else {
-            let p = ((u - 0.46) / 0.54).clamp(0.0, 0.9999);
-            let frame = (p * 28.0) as usize;
-            let tex = match app.prop_switch_to {
-                HomeProp::Divination => a.anim_compass_fetch,
-                HomeProp::Tarot => a.anim_tarot_fetch,
-            };
-            draw_atlas_frame(tex, 7, 4, frame);
-        }
-
-        // Keep bottom-right element-style fading button HUD cleanly visible on top
-        let ha = app.hud_hint_alpha;
-        if ha > 0.02 {
-            let cy_h = 460.0;
-            let mut rx = 622.0;
-            rx = draw_hud_item_face(a, rx, cy_h, "A", "進入", ha, app.hud_a_down, true);
-            rx = draw_hud_item_shoulder(a, rx, cy_h, "R1", "黃曆", ha, app.hud_r1_down, true);
-            rx = draw_hud_item_shoulder(a, rx, cy_h, "L1", "公曆", ha, app.hud_l1_down, true);
-            let _ = draw_hud_item_dpad(a, rx, cy_h, "換法器", ha, app.hud_dpad_dir, true);
-        }
-        return;
-    }
-
-    // Idle 2.5D breathing cat rig (exact 1152x864 rects & pivots from ui/cat-rig-25d.js)
+    // 100% NATIVE 1152x864 HD Rig Prop-Switch Choreography (Paper+Brush+Turtle Shell <-> LUNA Tarot)
+    // Exact rects & anatomical pivots from ui/cat-rig-25d.js & ui/media/rig/rig-manifest.json
+    const S: f32 = 1.0 / 1.8;
     const R_TASSEL_BLUE: [f32; 4] = [264.0, 120.0, 312.0, 220.0];
     const R_TASSEL_RED: [f32; 4]  = [840.0, 120.0, 888.0, 220.0];
     const R_EAR_LEFT: [f32; 4]    = [352.0, 268.0, 504.0, 412.0];
@@ -675,30 +791,231 @@ fn draw_home(app: &App, a: &Assets) {
     const R_HEAD: [f32; 4]        = [256.0, 260.0, 896.0, 668.0];
     const R_TORSO: [f32; 4]       = [212.0, 540.0, 940.0, 784.0];
     const R_PAW_LEFT: [f32; 4]    = [310.0, 646.0, 514.0, 784.0];
+    const R_PAW_RAISED: [f32; 4]  = [300.0, 520.0, 592.0, 760.0];
+    const R_PAW_RAISED_R: [f32; 4] = [560.0, 520.0, 852.0, 760.0];
     const R_PROP: [f32; 4]        = [436.0, 590.0, 716.0, 824.0];
+    const R_TABLE_FRONT: [f32; 4] = [172.0, 740.0, 980.0, 864.0];
+
+    let prop_tex_of = |p: HomeProp| match p {
+        HomeProp::Divination => a.prop_compass, // Paper Scroll + Brush + Bronze Turtle Shell (native HD!)
+        HomeProp::Tarot => a.prop_tarot,        // LUNA 78-Card Deck (native HD!)
+    };
 
     let t = app.time;
-    let breath = (t * 1.65).sin();
-    let sway_l = (t * 1.25).sin() * 2.8;
-    let sway_r = -sway_l * 0.9;
+    let mut breath = (t * 1.65).sin();
+    let mut sway_l = (t * 1.25).sin() * 2.8;
+    let mut sway_r = -sway_l * 0.9;
     let ear_tw = if (t % 4.6) < 0.22 { ((t % 4.6) * 28.0).sin() * 4.5 } else { 0.0 };
-    let head_ty = breath * 1.8;
-    let head_rot = (t * 0.65).sin() * 1.15;
 
+    let mut cat_duck_y = 0.0_f32;
+    let mut head_tx = 0.0_f32;
+    let mut head_ty = breath * 1.8;
+    let mut head_rot = (t * 0.65).sin() * 1.15;
+    let mut ear_l_rot = head_rot - ear_tw;
+    let mut ear_r_rot = head_rot + ear_tw * 0.5;
+
+    // Subtle idle natural blink every 4.8s
+    let blink_phase = t % 4.8;
+    let idle_blink = if blink_phase > 4.64 { ((blink_phase - 4.64) / 0.16 * std::f32::consts::PI).sin() } else { 0.0 };
+    let mut squint_alpha = 0.0_f32;
+    let mut smile_alpha = idle_blink;
+
+    let mut both_open = false;
+    let mut rest_alpha = 1.0_f32;
+    let mut raised_l_alpha = 0.0_f32;
+    let mut raised_r_alpha = 0.0_f32;
+    let mut clip_to_table = false;
+    let mut prop_behind_table = false;
+
+    let mut prop_tex = prop_tex_of(app.home_prop);
+    let mut prop_tx = 0.0_f32;
+    let mut prop_ty = 0.0_f32;
+    let mut prop_sx = 1.0_f32;
+    let mut prop_sy = 1.0_f32;
+    let mut prop_rot = 0.0_f32;
+    let mut prop_alpha = 1.0_f32;
+
+    // Anatomically shoulder-anchored paw transforms (ZERO floating disconnected hands!)
+    let mut paw_l_dx = 0.0_f32;
+    let mut paw_l_dy = 0.0_f32;
+    let mut paw_l_rot = 0.0_f32;
+    let mut paw_r_dx = 0.0_f32;
+    let mut paw_r_dy = 0.0_f32;
+    let mut paw_r_rot = 0.0_f32;
+
+    if app.prop_switch_active {
+        let u = app.prop_switch_t.clamp(0.0, 1.0);
+        sway_l = (u * std::f32::consts::PI * 3.0).sin() * 3.6;
+        sway_r = -sway_l;
+        breath = 0.0;
+        smile_alpha = 0.0;
+
+        if u < 0.28 {
+            // PHASE 1 (0.00..0.28): Mischievous squint + shoulder-anchored left arm sweeps across desk batting old prop off right edge!
+            let p = u / 0.28;
+            let env = (p * std::f32::consts::PI).sin();
+            let sp = smoothstep(0.08, 0.84, p);
+            rest_alpha = 1.0 - smoothstep(0.02, 0.14, p) * (1.0 - smoothstep(0.84, 0.98, p));
+            raised_l_alpha = smoothstep(0.04, 0.16, p) * (1.0 - smoothstep(0.82, 0.98, p));
+            // Pivots strictly at shoulder [362, 742] inside torso -> arm stays 100% connected to body!
+            paw_l_dx = lerp(-4.0, 18.0, sp);
+            paw_l_dy = lerp(2.0, 14.0, sp);
+            paw_l_rot = lerp(-14.0, 42.0, sp);
+
+            let hit = ((p - 0.36) / 0.64).clamp(0.0, 1.0);
+            let hit_ease = hit * hit * (1.6 - 0.6 * hit);
+            prop_tex = prop_tex_of(app.prop_switch_from);
+            prop_tx = hit_ease * 560.0 * S;
+            prop_ty = (-(hit * std::f32::consts::PI).sin() * 48.0 + hit * hit * 105.0) * S;
+            prop_rot = hit_ease * 36.0;
+            prop_sx = lerp(1.0, 0.82, hit);
+            prop_sy = prop_sx;
+            prop_alpha = 1.0 - smoothstep(0.70, 1.0, hit);
+
+            squint_alpha = env; // mischievous narrowed eyes!
+            head_tx = 8.0 * S * env;
+            head_ty = 5.0 * S * env;
+            head_rot = 3.2 * env;
+            ear_l_rot = head_rot - 2.5 * env;
+            ear_r_rot = head_rot + 2.0 * env;
+        } else if u < 0.56 {
+            // PHASE 2 (0.28..0.56): Whole cat head + body smoothly duck BEHIND clipped teal table rim & rummage under desk!
+            let p = (u - 0.28) / 0.28;
+            let duck_down = smoothstep(0.0, 0.58, p);
+            let rummage = smoothstep(0.46, 1.0, p);
+            let wig = ((p - 0.46) * std::f32::consts::PI * 5.0).sin() * rummage;
+            cat_duck_y = (duck_down * 392.0 + ((p - 0.46) * std::f32::consts::PI * 7.0).sin() * 10.0 * rummage) * S;
+            clip_to_table = true;
+            prop_alpha = 0.0;
+            rest_alpha = 1.0 - smoothstep(0.04, 0.30, p);
+            both_open = p > 0.32;
+
+            squint_alpha = (1.0 - duck_down) * 0.5;
+            head_tx = wig * 18.0 * S;
+            head_ty = cat_duck_y;
+            head_rot = wig * 5.2;
+            ear_l_rot = head_rot + 4.0 * duck_down + wig * 4.5;
+            ear_r_rot = head_rot + 4.0 * duck_down - wig * 4.5;
+        } else if u < 0.86 {
+            // PHASE 3 (0.56..0.86): Cat rises triumphantly from behind clipped table rim with ^_^ smile holding NEW prop with BOTH arms!
+            let p = (u - 0.56) / 0.30;
+            let r_u = (p / 0.62).clamp(0.0, 1.0);
+            let rise = 1.0 - (1.0 - r_u).powi(3);
+            let present_bob = (((p - 0.50) / 0.50).clamp(0.0, 1.0) * std::f32::consts::PI).sin();
+            cat_duck_y = (lerp(392.0, 0.0, rise) - present_bob * 8.0) * S;
+            clip_to_table = true;
+            both_open = true;
+            rest_alpha = 0.0;
+
+            let e_u = (p / 0.68).clamp(0.0, 1.0);
+            let prop_emerge = 1.0 - (1.0 - e_u).powi(3);
+            let hold_y = (lerp(185.0, -48.0, prop_emerge) - present_bob * 9.0) * S;
+            raised_l_alpha = smoothstep(0.18, 0.38, p);
+            raised_r_alpha = raised_l_alpha;
+            // Shoulder-anchored cradle hugging both sides of the new prop cleanly!
+            paw_l_dx = -4.0;
+            paw_l_dy = cat_duck_y * 0.35 + hold_y * 0.45 + 16.0;
+            paw_l_rot = 22.0;
+            paw_r_dx = 4.0;
+            paw_r_dy = cat_duck_y * 0.35 + hold_y * 0.45 + 16.0;
+            paw_r_rot = -22.0;
+
+            prop_tex = prop_tex_of(app.prop_switch_to);
+            prop_tx = 0.0;
+            prop_ty = hold_y;
+            prop_sx = lerp(0.90, 1.06, prop_emerge) + present_bob * 0.025;
+            prop_sy = prop_sx;
+            prop_rot = (p * std::f32::consts::PI * 2.0).sin() * 1.5;
+            prop_alpha = smoothstep(0.12, 0.30, p);
+            prop_behind_table = p < 0.40;
+
+            smile_alpha = smoothstep(0.32, 0.58, p); // proud happy ^_^ smile!
+            head_ty = cat_duck_y - present_bob * 5.0 * S;
+            head_rot = (p * std::f32::consts::PI * 2.0).sin() * 2.2;
+            ear_l_rot = head_rot - 3.0 * smile_alpha;
+            ear_r_rot = head_rot + 3.0 * smile_alpha;
+        } else {
+            // PHASE 4 (0.86..1.00): Gently place new prop onto desk with cushion bounce & open eyes back to alert amber!
+            let p = (u - 0.86) / 0.14;
+            let place = smoothstep(0.0, 0.78, p);
+            let cushion = (((p - 0.62) / 0.38).clamp(0.0, 1.0) * std::f32::consts::PI).sin();
+            both_open = p < 0.56;
+            rest_alpha = smoothstep(0.42, 0.86, p);
+
+            let hold_y = lerp(-48.0, 2.0, place) * S;
+            raised_l_alpha = 1.0 - smoothstep(0.32, 0.72, p);
+            raised_r_alpha = raised_l_alpha;
+            paw_l_dx = lerp(-4.0, -14.0, place);
+            paw_l_dy = hold_y * 0.45 + 16.0;
+            paw_l_rot = lerp(22.0, 34.0, place);
+            paw_r_dx = lerp(4.0, 14.0, place);
+            paw_r_dy = hold_y * 0.45 + 16.0;
+            paw_r_rot = lerp(-22.0, -34.0, place);
+
+            prop_tex = prop_tex_of(app.prop_switch_to);
+            prop_ty = lerp(-48.0, 0.0, place) * S;
+            prop_sx = lerp(1.06, 1.0, place) + cushion * 0.035;
+            prop_sy = lerp(1.06, 1.0, place) - cushion * 0.03;
+            prop_alpha = 1.0;
+
+            smile_alpha = 1.0 - smoothstep(0.15, 0.85, p);
+            head_ty = 0.0;
+            head_rot = 0.0;
+            ear_l_rot = 0.0;
+            ear_r_rot = 0.0;
+        }
+    }
+
+    // 1. Background paper with hanging scrolls & teal tablecloth
     draw_tex_fit(a.bg_paper, 0.0, 0.0, VW, VH, col(255, 255, 255, 255));
+
+    // 2. Twin pendulum scroll tassels
     draw_rig_part(a.tassel_blue, R_TASSEL_BLUE, [287.0, 122.0], 0.0, 0.0, sway_l, col(255, 255, 255, 255));
     draw_rig_part(a.tassel_red,  R_TASSEL_RED,  [864.0, 122.0], 0.0, 0.0, sway_r, col(255, 255, 255, 255));
-    draw_rig_part(a.cat_torso,    R_TORSO,    [576.0, 686.0], 0.0, breath * 0.85, 0.0, col(255, 255, 255, 255));
-    draw_rig_part(a.cat_paw_left, R_PAW_LEFT, [436.0, 738.0], 0.0, breath * 0.45, 0.0, col(255, 255, 255, 255));
-    draw_rig_part(a.cat_ear_left,  R_EAR_LEFT,  [442.0, 354.0], 0.0, head_ty, head_rot - ear_tw, col(255, 255, 255, 255));
-    draw_rig_part(a.cat_ear_right, R_EAR_RIGHT, [712.0, 350.0], 0.0, head_ty, head_rot + ear_tw * 0.5, col(255, 255, 255, 255));
-    draw_rig_part(a.cat_head, R_HEAD, [576.0, 480.0], 0.0, head_ty, head_rot, col(255, 255, 255, 255));
 
-    let prop_tex = match app.home_prop {
-        HomeProp::Divination => a.prop_compass,
-        HomeProp::Tarot => a.prop_tarot,
-    };
-    draw_rig_part(prop_tex, R_PROP, [576.0, 707.0], 0.0, 0.0, 0.0, col(255, 255, 255, 255));
+    // 3. Cat body + ears + head + expressions (clipped strictly to table rim y <= 413px while ducking/rising!)
+    let (sw, sh) = screen_dims();
+    let sc = (sw / VW).min(sh / VH);
+    let oy = (sh - VH * sc) * 0.5;
+    if clip_to_table {
+        unsafe {
+            ffi::BeginScissorMode(0, 0, sw as i32, (oy + 413.0 * sc) as i32);
+        }
+    }
+    let torso_tex = if both_open && a.cat_torso_both_open.id != 0 { a.cat_torso_both_open } else { a.cat_torso };
+    draw_rig_part(torso_tex, R_TORSO, [576.0, 686.0], head_tx * 0.4, cat_duck_y + breath * 0.85, 0.0, col(255, 255, 255, 255));
+    if rest_alpha > 0.01 {
+        draw_rig_part(a.cat_paw_left, R_PAW_LEFT, [436.0, 738.0], 0.0, cat_duck_y + breath * 0.45, 0.0, col_a(255, 255, 255, rest_alpha));
+    }
+    draw_rig_part(a.cat_ear_left,  R_EAR_LEFT,  [442.0, 354.0], head_tx, head_ty, ear_l_rot, col(255, 255, 255, 255));
+    draw_rig_part(a.cat_ear_right, R_EAR_RIGHT, [712.0, 350.0], head_tx, head_ty, ear_r_rot, col(255, 255, 255, 255));
+    draw_rig_part(a.cat_head, R_HEAD, [576.0, 480.0], head_tx, head_ty, head_rot, col(255, 255, 255, 255));
+    // Seamless feathered eye expressions (mischievous squint on swipe, happy ^_^ smile on fetch & idle blink!)
+    if squint_alpha > 0.01 {
+        draw_expr_eyes(a.expr_eyes, 0, head_tx, head_ty, head_rot, squint_alpha);
+    }
+    if smile_alpha > 0.01 {
+        draw_expr_eyes(a.expr_eyes, 1, head_tx, head_ty, head_rot, smile_alpha);
+    }
+    if clip_to_table && prop_behind_table && prop_alpha > 0.01 {
+        draw_rig_part_xform(prop_tex, R_PROP, [576.0, 707.0], prop_tx, prop_ty, prop_sx, prop_sy, prop_rot, false, col_a(255, 255, 255, prop_alpha));
+    }
+    if clip_to_table {
+        unsafe { ffi::EndScissorMode(); }
+        // Crisp foreground teal tablecloth rim right across the clip seam!
+        draw_rig_part(a.table_front, R_TABLE_FRONT, [576.0, 802.0], 0.0, 0.0, 0.0, col(255, 255, 255, 255));
+    }
+
+    // 4. Prop (once clear above table rim) + shoulder-anchored raised paws
+    if !prop_behind_table && prop_alpha > 0.01 {
+        draw_rig_part_xform(prop_tex, R_PROP, [576.0, 707.0], prop_tx, prop_ty, prop_sx, prop_sy, prop_rot, false, col_a(255, 255, 255, prop_alpha));
+    }
+    if raised_l_alpha > 0.01 {
+        draw_rig_part_xform(a.cat_paw_raised, R_PAW_RAISED, [362.0, 742.0], paw_l_dx, paw_l_dy, 1.0, 1.0, paw_l_rot, false, col_a(255, 255, 255, raised_l_alpha));
+    }
+    if raised_r_alpha > 0.01 {
+        draw_rig_part_xform(a.cat_paw_raised, R_PAW_RAISED_R, [790.0, 742.0], paw_r_dx, paw_r_dy, 1.0, 1.0, paw_r_rot, true, col_a(255, 255, 255, raised_r_alpha));
+    }
 
     // Bottom-right element-style fading R36S actionable button HUD
     let ha = app.hud_hint_alpha;
@@ -2043,42 +2360,37 @@ fn draw_tarot(app: &App, a: &Assets) {
         let cw = if lifted { 58.0 * 1.24 } else { 58.0 };
         let ch = if lifted { 112.0 * 1.24 } else { 112.0 };
         if lifted {
-            // Multi-layer Volumetric Hearthstone Golden Aura (ivory-gold -> amber -> warm orange!)
-            let breath = 0.88 + 0.12 * (app.time * 4.3).sin();
+            // TRUE Hearthstone Volumetric Gaussian Golden Aura (pre-baked multi-sigma SDF bloom, ZERO hard neon rectangle!)
+            let breath_wave = 0.5 + 0.5 * (app.time * 4.33).sin();
+            let aura_a = 0.88 + 0.12 * breath_wave;
+            let aura_sc = 1.0 + 0.045 * breath_wave;
+            // Grounded deep shadow behind lifted card for true floating elevation
+            draw_tex_centered(a.tarot_back, x, y + 14.0, cw * 1.02, ch * 1.02, 0.0, col(3, 9, 13, 150));
             unsafe {
                 ffi::BeginBlendMode(ffi::BlendMode::BLEND_ADDITIVE as i32);
-                // Outer warm orange volumetric glow
-                for k in 0..8 {
-                    let ang = k as f32 * std::f32::consts::TAU / 8.0;
-                    draw_tex_centered(a.tarot_back, x + ang.cos() * 9.0, y + ang.sin() * 9.0, cw + 10.0, ch + 10.0, 0.0, col_a(255, 144, 24, 0.16 * breath));
-                }
-                // Mid intense golden aura
-                for k in 0..8 {
-                    let ang = k as f32 * std::f32::consts::TAU / 8.0 + 0.39;
-                    draw_tex_centered(a.tarot_back, x + ang.cos() * 4.5, y + ang.sin() * 4.5, cw + 4.0, ch + 4.0, 0.0, col_a(255, 206, 68, 0.30 * breath));
-                }
-                // Inner blinding ivory-gold halo edge
-                ffi::DrawRectangleRoundedLinesEx(
-                    ffi::Rectangle { x: x - cw * 0.5 - 2.0, y: y - ch * 0.5 - 2.0, width: cw + 4.0, height: ch + 4.0 },
-                    0.12,
-                    4,
-                    2.6,
-                    col_a(255, 248, 198, 0.92 * breath),
+                draw_tex_centered(
+                    a.tarot_aura_tex,
+                    x,
+                    y,
+                    180.0 * aura_sc,
+                    260.0 * aura_sc,
+                    0.0,
+                    col_a(255, 255, 255, aura_a),
                 );
                 ffi::EndBlendMode();
             }
         }
         draw_tex_centered(a.tarot_back, x, y, cw, ch, rot, col(255, 255, 255, 255));
         if lifted {
-            // Crisp inner golden rim highlight
+            // Subtle warm golden inner rim kiss (NO sharp white neon box!)
             unsafe {
                 ffi::BeginBlendMode(ffi::BlendMode::BLEND_ADDITIVE as i32);
                 ffi::DrawRectangleRoundedLinesEx(
-                    ffi::Rectangle { x: x - cw * 0.5 + 1.0, y: y - ch * 0.5 + 1.0, width: cw - 2.0, height: ch - 2.0 },
-                    0.10,
+                    ffi::Rectangle { x: x - cw * 0.5 + 0.5, y: y - ch * 0.5 + 0.5, width: cw - 1.0, height: ch - 1.0 },
+                    0.09,
                     4,
-                    1.5,
-                    col_a(255, 244, 190, 0.78),
+                    1.2,
+                    col_a(255, 224, 128, 0.42),
                 );
                 ffi::EndBlendMode();
             }
@@ -2255,38 +2567,44 @@ fn draw_tarot(app: &App, a: &Assets) {
             }
         }
 
-        // 6. Rising Embers, 4-Point Stars, Kinetic Streaks & Soft Golden Wisps
+        // 6. Rising Soft Golden Embers, Tapered 4-Point Glints, Kinetic Streaks & Volumetric Wisps (using Gaussian glow_orb_tex!)
         for p in &app.tarot_particles {
             let u = (p.life / p.max_life).clamp(0.0, 1.0);
             let a_p = ((u * 4.0).min(1.0) * std::f32::consts::FRAC_PI_2).sin() * (1.0 - u);
             let rgb = match p.col_idx {
-                0 => (255u8, 249u8, 216u8),
-                1 => (255, 206, 74),
-                2 => (255, 152, 34),
+                0 => (255u8, 244u8, 190u8),
+                1 => (255, 196, 62),
+                2 => (255, 138, 24),
                 _ => (226, 184, 255),
             };
-            let c = col_a(rgb.0, rgb.1, rgb.2, a_p);
             match p.kind {
                 TarotParticleKind::Wisp => {
-                    let wr = p.size * (0.7 + u * 0.9);
-                    ffi::DrawCircleGradient(ffi::Vector2 { x: p.x, y: p.y }, wr, col_a(255, 224, 128, a_p * 0.42), col(255, 120, 20, 0));
+                    let wr = p.size * (2.2 + u * 2.4);
+                    draw_tex_centered(a.glow_orb_tex, p.x, p.y, wr, wr, 0.0, col_a(255, 186, 56, a_p * 0.44));
                 }
                 TarotParticleKind::Star => {
-                    let r = p.size * 1.9;
-                    ffi::DrawLineEx(ffi::Vector2 { x: p.x - r, y: p.y }, ffi::Vector2 { x: p.x + r, y: p.y }, 1.4, c);
-                    ffi::DrawLineEx(ffi::Vector2 { x: p.x, y: p.y - r }, ffi::Vector2 { x: p.x, y: p.y + r }, 1.4, c);
-                    ffi::DrawCircle(p.x as i32, p.y as i32, p.size * 0.55, col_a(255, 255, 240, a_p));
+                    // Soft radial halo + delicate tapered golden diamond glint (NO harsh white + crosshairs!)
+                    let sz = p.size * 3.8;
+                    draw_tex_centered(a.glow_orb_tex, p.x, p.y, sz, sz, 0.0, col_a(rgb.0, rgb.1, rgb.2, a_p * 0.72));
+                    let r = p.size * 1.45;
+                    let w = p.size * 0.34;
+                    let gc = col_a(255, 246, 206, a_p * 0.85);
+                    ffi::DrawTriangle(ffi::Vector2 { x: p.x, y: p.y - r }, ffi::Vector2 { x: p.x - w, y: p.y }, ffi::Vector2 { x: p.x + w, y: p.y }, gc);
+                    ffi::DrawTriangle(ffi::Vector2 { x: p.x, y: p.y + r }, ffi::Vector2 { x: p.x + w, y: p.y }, ffi::Vector2 { x: p.x - w, y: p.y }, gc);
+                    ffi::DrawTriangle(ffi::Vector2 { x: p.x - r, y: p.y }, ffi::Vector2 { x: p.x, y: p.y + w }, ffi::Vector2 { x: p.x, y: p.y - w }, gc);
+                    ffi::DrawTriangle(ffi::Vector2 { x: p.x + r, y: p.y }, ffi::Vector2 { x: p.x, y: p.y - w }, ffi::Vector2 { x: p.x, y: p.y + w }, gc);
                 }
                 TarotParticleKind::Streak => {
                     ffi::DrawLineEx(
                         ffi::Vector2 { x: p.x, y: p.y },
                         ffi::Vector2 { x: p.x - p.vx * 0.045, y: p.y - p.vy * 0.045 },
-                        (p.size * 0.7).max(1.2),
-                        c,
+                        (p.size * 0.65).max(1.2),
+                        col_a(rgb.0, rgb.1, rgb.2, a_p * 0.9),
                     );
                 }
                 TarotParticleKind::Ember => {
-                    ffi::DrawCircleGradient(ffi::Vector2 { x: p.x, y: p.y }, p.size * 1.8, c, col(rgb.0, rgb.1, rgb.2, 0));
+                    let sz = p.size * 3.6;
+                    draw_tex_centered(a.glow_orb_tex, p.x, p.y, sz, sz, 0.0, col_a(rgb.0, rgb.1, rgb.2, a_p * 0.92));
                 }
             }
         }

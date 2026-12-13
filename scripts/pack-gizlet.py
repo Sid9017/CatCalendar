@@ -85,6 +85,7 @@ ASSET_COPY_MAP: list[tuple[str, str]] = [
     ("ui/media/rig/cat-ear-left.png", "images/rig/cat-ear-left.png"),
     ("ui/media/rig/cat-ear-right.png", "images/rig/cat-ear-right.png"),
     ("ui/media/rig/cat-head.png", "images/rig/cat-head.png"),
+    ("ui/media/rig/expr-eyes.jpg", "images/rig/expr-eyes.jpg"),
     ("ui/media/rig/prop-compass.png", "images/rig/prop-compass.png"),
     ("ui/media/rig/prop-tarot.png", "images/rig/prop-tarot.png"),
     # Dual Scrolls (Blue Gregorian & Red Lunar Almanac)
@@ -196,33 +197,6 @@ def main() -> int:
             ],
             check=True,
         )
-
-    # Bake full hand-drawn Home prop-switch toss/fetch videos into compact JPEG sprite atlases
-    if shutil.which("ffmpeg"):
-        rig_dst = assets_dir / "images/rig"
-        for name, frames, grid in [
-            ("prop-compass-toss", 24, "6x4"),
-            ("prop-compass-fetch", 28, "7x4"),
-            ("prop-tarot-toss", 24, "6x4"),
-            ("prop-tarot-fetch", 28, "7x4"),
-        ]:
-            mp4 = repo / f"ui/media/{name}.mp4"
-            out_jpg = rig_dst / f"{name}-atlas.jpg"
-            if mp4.is_file():
-                dur = subprocess.check_output(
-                    ["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=duration", "-of", "csv=p=0", str(mp4)],
-                    text=True,
-                ).strip()
-                subprocess.run(
-                    [
-                        "ffmpeg", "-y", "-v", "error",
-                        "-i", str(mp4),
-                        "-vf", f"fps={frames}/{dur},scale=480:360,tile={grid}",
-                        "-frames:v", "1", "-q:v", "4",
-                        str(out_jpg),
-                    ],
-                    check=True,
-                )
 
     # 3. Icon (256x256 PNG for launcher shelf)
     icon_dst = app_dir / manifest["icon"]
