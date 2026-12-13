@@ -1,6 +1,9 @@
 //! 60fps raylib renderer for all 5 Cat Calendar (喵曆) scenes, adaptive to any screen size.
 
-use crate::app::{App, HomeProp, LiuyaoSub, Screen, TarotParticleKind, SIX_REL, SIX_SPIRITS, YAO_POS};
+use crate::app::{
+    App, HomeProp, LiuyaoSub, Screen, TarotParticleKind, SIX_REL, SIX_SPIRITS,
+    TAROT_BELL_POS, TAROT_BOOK_POS, TAROT_FAN8, TAROT_HOURGLASS_POS, YAO_POS,
+};
 use crate::catanim::{CatAnimClip, CatAnimPlayer};
 use crate::divination_data::{LUNA_DECK, SHENGBEI_OUTCOMES, TAROT_SPREADS};
 use crate::lunar::{
@@ -66,6 +69,7 @@ pub struct Assets {
     pub tarot_bell: ffi::Texture2D,
     pub tarot_hourglass: ffi::Texture2D,
     pub tarot_book: ffi::Texture2D,
+    pub tarot_wand: ffi::Texture2D,
     // Procedural analytical Gaussian volumetric VFX textures (true Hearthstone golden aura & soft glow orbs!)
     pub tarot_aura_tex: ffi::Texture2D,
     pub glow_orb_tex: ffi::Texture2D,
@@ -283,7 +287,7 @@ fn collect_codepoints() -> Vec<i32> {
         "六爻聖杯笑陰一仰一俯神明允准兩面皆平含笑再叩凸暫宜緩行搖動龜殼起初二三四五上少老動靜變象斷卦辭案台已清淨晃左搖桿已成第尚餘",
         "玄武白虎螣蛇勾陳朱雀青龍子孫妻財父母兄弟官鬼世應",
         "公曆選擇年份月份日期時辰",
-        "塔羅牌陣現況阻力指引過去現在未來心意阻礙走向正位逆位沙漏倒轉七十八張已重新洗勻切換典籍翻閱解讀",
+        "塔羅牌陣現況阻力指引過去現在未來心意阻礙走向正位逆位沙漏倒轉七十八張已重新洗勻切換典籍翻閱解讀星請先由扇面取再",
         "宜忌沖煞東南西北鼠牛虎兔龍蛇馬羊猴雞狗豬祭祀祈福求嗣開光出行嫁娶納采訂盟開市立券修造動土栽種納畜安床會親友沐浴裁衣冠笄移徙交易掛匾納財齋醮解除掃舍安葬破土伐木作梁詞訟遠行掘井開倉出貨財置產針灸造橋入宅安門修墳行喪作灶",
         "儀政秘諭音餘納七四次節氣值神喵曆暦歲匱黃道堂刻吉欄編微調呼滾輪退換覽鍵方向短長按停秒留自±拋輯錢住切力蓄鬆開拉翻折式返模閱法器收回進入抽洗",
         "·・，。：；！？「」（）《》○×／—…　ＡＢＸＹＬＲ１２"
@@ -416,6 +420,7 @@ impl Assets {
             tarot_bell: load_tex(root, "images/tarot/tarot-prop-bell.png"),
             tarot_hourglass: load_tex(root, "images/tarot/tarot-prop-hourglass.png"),
             tarot_book: load_tex(root, "images/tarot/tarot-prop-book.png"),
+            tarot_wand: load_tex(root, "images/tarot/tarot-wand.png"),
             tarot_aura_tex: make_tarot_aura_tex(),
             glow_orb_tex: make_glow_orb_tex(),
         }
@@ -2345,17 +2350,6 @@ fn draw_luna_card_face(a: &Assets, atlas_idx: u8, cx: f32, cy: f32, w: f32, h: f
 }
 
 fn draw_tarot(app: &App, a: &Assets) {
-    // Exact 8-card arched fan layout & 3 gold slot coordinates matching ui/tarot-hearthstone.js & ui/screen.css!
-    const FAN8: [(f32, f32, f32); 8] = [
-        (142.0, 166.0, -25.5),
-        (186.0, 146.0, -18.0),
-        (234.0, 133.0, -10.5),
-        (286.0, 126.0,  -3.2),
-        (344.0, 126.0,   3.2),
-        (396.0, 133.0,  10.5),
-        (444.0, 146.0,  18.0),
-        (488.0, 166.0,  25.5),
-    ];
     const SLOTS3: [(f32, f32); 3] = [(222.0, 286.0), (320.0, 286.0), (418.0, 286.0)];
     const SLOT_W: f32 = 66.0;
     const SLOT_H: f32 = 127.0;
@@ -2366,140 +2360,173 @@ fn draw_tarot(app: &App, a: &Assets) {
 
     draw_tex_fit(a.tarot_desk, shx, shy, VW, VH, col(255, 255, 255, 255));
 
-    // Diegetic Desk Props matching screen.css lines 1624-1626
+    // Diegetic Desk Props (overhead perspective + soft golden silhouette halo when hovered by Cat-Teaser Wand!)
+    let hg_g = app.tarot_prop_glow[0];
     let hg_rot = app.tarot_hourglass_spin * 180.0;
-    draw_tex_centered(a.tarot_hourglass, 64.0 + shx, 213.0 + shy, 44.0, 90.0, hg_rot, col(255, 255, 255, 255));
-    let bell_rot = (app.tarot_bell_shake * 28.0).sin() * app.tarot_bell_shake * 14.0;
-    draw_tex_centered(a.tarot_bell, 68.0 + shx, 312.0 + shy, 68.0, 68.0, bell_rot, col(255, 255, 255, 255));
-    let book_glow = if app.tarot_drawn.len() >= 3 { 0.72 + 0.28 * (app.time * 3.4).sin() } else { 0.0 };
-    if book_glow > 0.05 {
-        draw_silhouette_halo(a.tarot_book, 536.0 + shx, 256.0 + shy, 70.0, 86.0, book_glow, 1.0);
+    let hg_aspect = if a.tarot_hourglass.width > 0 {
+        a.tarot_hourglass.height as f32 / a.tarot_hourglass.width as f32
     } else {
-        draw_tex_fit(a.tarot_book, 536.0 + shx, 256.0 + shy, 70.0, 86.0, col(255, 255, 255, 255));
+        1.48
+    };
+    let hg_w = 56.0 * (1.0 + 0.06 * hg_g);
+    let hg_h = hg_w * hg_aspect;
+    let (hgx, hgy) = (TAROT_HOURGLASS_POS.0 + shx, TAROT_HOURGLASS_POS.1 + shy);
+    if hg_g > 0.02 {
+        unsafe {
+            ffi::BeginBlendMode(ffi::BlendMode::BLEND_ADDITIVE as i32);
+            draw_tex_centered(a.glow_orb_tex, hgx, hgy, hg_w * 2.0, hg_h * 1.65, 0.0, col_a(255, 210, 92, 0.42 * hg_g));
+            ffi::EndBlendMode();
+        }
+    }
+    draw_tex_centered(a.tarot_hourglass, hgx, hgy, hg_w, hg_h, hg_rot, col(255, 255, 255, 255));
+    if hg_g > 0.05 {
+        draw_text_center(a.font_zh_sm, "洗牌", hgx, hgy + hg_h * 0.5 + 4.0, 13.5, 1.5, col_a(252, 232, 168, hg_g));
     }
 
-    // 8 Physical LUNA Fan Cards (58x112, non-focused sit UNDER top cat paws!)
-    let active_cursor = if app.tarot_drawn.len() < 3 && !app.tarot_fan_used[app.tarot_fan_cursor] {
-        Some(app.tarot_fan_cursor)
+    let bell_g = app.tarot_prop_glow[1];
+    let bell_rot = (app.tarot_bell_shake * 28.0).sin() * app.tarot_bell_shake * 14.0;
+    let bell_sz = 68.0 * (1.0 + 0.06 * bell_g);
+    let (bx, by) = (TAROT_BELL_POS.0 + shx, TAROT_BELL_POS.1 + shy);
+    if bell_g > 0.02 {
+        unsafe {
+            ffi::BeginBlendMode(ffi::BlendMode::BLEND_ADDITIVE as i32);
+            draw_tex_centered(a.glow_orb_tex, bx, by, bell_sz * 1.9, bell_sz * 1.9, 0.0, col_a(255, 210, 92, 0.44 * bell_g));
+            ffi::EndBlendMode();
+        }
+    }
+    draw_tex_centered(a.tarot_bell, bx, by, bell_sz, bell_sz, bell_rot, col(255, 255, 255, 255));
+    if bell_g > 0.05 {
+        draw_text_center(a.font_zh_sm, "牌陣", bx, by + bell_sz * 0.5 + 3.0, 13.5, 1.5, col_a(252, 232, 168, bell_g));
+    }
+
+    let book_g = app.tarot_prop_glow[2].max(if app.tarot_drawn.len() >= 3 { 0.65 + 0.30 * (app.time * 3.2).sin() } else { 0.0 });
+    let bw = 70.0 * (1.0 + 0.05 * app.tarot_prop_glow[2]);
+    let bh = 86.0 * (1.0 + 0.05 * app.tarot_prop_glow[2]);
+    let (bkx, bky) = (TAROT_BOOK_POS.0 + shx, TAROT_BOOK_POS.1 + shy);
+    if book_g > 0.03 {
+        draw_silhouette_halo(a.tarot_book, bkx - bw * 0.5, bky - bh * 0.5, bw, bh, book_g, 1.0);
     } else {
-        None
-    };
-    let draw_fan_card = |i: usize, lifted: bool| {
+        draw_tex_fit(a.tarot_book, bkx - bw * 0.5, bky - bh * 0.5, bw, bh, col(255, 255, 255, 255));
+    }
+    if app.tarot_prop_glow[2] > 0.05 {
+        draw_text_center(a.font_zh_sm, "典籍", bkx, bky + bh * 0.5 + 4.0, 13.5, 1.5, col_a(252, 232, 168, app.tarot_prop_glow[2]));
+    }
+
+    // 8 Physical LUNA Fan Cards — ALWAYS preserve arched fan angle & smooth "此消彼长" spring rise/fall!
+    let draw_fan_card = |i: usize| {
         if app.tarot_fan_used[i] {
             return;
         }
-        let (fx, fy, frot) = FAN8[i];
-        let part_x = if let Some(cur) = active_cursor {
-            if !lifted {
-                let d = i as i32 - cur as i32;
-                if d.abs() == 1 { (d as f32) * 8.0 } else if d.abs() == 2 { (d as f32).signum() * 3.5 } else { 0.0 }
-            } else { 0.0 }
-        } else { 0.0 };
-        let x = fx + part_x + shx;
-        let levitate = if lifted { (app.time * 2.6).sin() * 2.8 } else { 0.0 };
-        let y = (if lifted { fy - 28.0 + levitate } else { fy }) + shy;
-        let rot = if lifted { 0.0 } else { frot };
-        let cw = if lifted { 58.0 * 1.24 } else { 58.0 };
-        let ch = if lifted { 112.0 * 1.24 } else { 112.0 };
-        if lifted {
-            // REAL HEARTHSTONE TURBULENT PLASMA-FLAME GOLDEN AURA:
-            // 1. Soft elevated drop shadow
-            draw_tex_centered(a.tarot_back, x, y + 16.0, cw * 1.03, ch * 1.03, 0.0, col(3, 9, 13, 165));
+        let (fx, fy, frot) = TAROT_FAN8[i];
+        let lift = app.tarot_card_lift[i].clamp(0.0, 1.0);
+        let rad = frot.to_radians();
+        let sin_r = rad.sin();
+        let cos_r = rad.cos();
+        let levitate = (app.time * 2.6 + i as f32 * 0.6).sin() * 2.4 * lift;
+        let pull = 24.0 * lift + levitate;
+        // Slide strictly along the card's radial fan spoke (sin_r, -cos_r) while keeping fan angle `frot`!
+        let x = fx + app.tarot_card_part_x[i] + sin_r * pull + shx;
+        let y = fy - cos_r * pull + shy;
+        let rot = frot;
+        let cw = 58.0 * (1.0 + 0.22 * lift);
+        let ch = 112.0 * (1.0 + 0.22 * lift);
+
+        if lift > 0.02 {
+            // 1. Fan-aligned elevated drop shadow
+            draw_tex_centered(a.tarot_back, x + 2.0 * lift, y + 14.0 * lift, cw * 1.03, ch * 1.03, rot, col_a(3, 9, 13, 0.65 * lift));
             let t_now = app.time;
             let breath_wave = 0.5 + 0.5 * (t_now * 3.8).sin();
-            let aura_sc = 1.0 + 0.04 * breath_wave;
+            let aura_sc = (0.94 + 0.06 * lift) * (1.0 + 0.035 * breath_wave);
             unsafe {
                 ffi::BeginBlendMode(ffi::BlendMode::BLEND_ADDITIVE as i32);
-                // 2. Soft volumetric golden base halo (multi-sigma Gaussian SDF)
+                // 2. Rotated volumetric golden Gaussian halo matching the tilted fan card!
                 draw_tex_centered(
                     a.tarot_aura_tex,
                     x,
                     y,
-                    182.0 * aura_sc,
-                    262.0 * aura_sc,
-                    0.0,
-                    col_a(255, 212, 92, 0.68 + 0.14 * breath_wave),
+                    178.0 * aura_sc,
+                    256.0 * aura_sc,
+                    rot,
+                    col_a(255, 212, 92, (0.66 + 0.14 * breath_wave) * lift),
                 );
-                // 3. 20 animated counter-scrolling turbulent plasma-flame lobes creeping around all 4 rounded card edges!
+                // 3. 20 animated counter-scrolling turbulent plasma-flame lobes rotated to hug the tilted card!
                 let perim = 2.0 * (cw + ch);
                 let hw = cw * 0.5;
                 let hh = ch * 0.5;
-                let sample_perim = |s_in: f32| -> (f32, f32, f32, f32) {
+                let sample_perim_rot = |s_in: f32| -> (f32, f32, f32, f32) {
                     let s = s_in.rem_euclid(perim);
-                    if s < cw {
-                        (x - hw + s, y - hh, 0.0, -1.0)
+                    let (lx, ly, lnx, lny) = if s < cw {
+                        (-hw + s, -hh, 0.0, -1.0)
                     } else if s < cw + ch {
-                        (x + hw, y - hh + (s - cw), 1.0, 0.0)
+                        (hw, -hh + (s - cw), 1.0, 0.0)
                     } else if s < 2.0 * cw + ch {
-                        (x + hw - (s - cw - ch), y + hh, 0.0, 1.0)
+                        (hw - (s - cw - ch), hh, 0.0, 1.0)
                     } else {
-                        (x - hw, y + hh - (s - 2.0 * cw - ch), -1.0, 0.0)
-                    }
+                        (-hw, hh - (s - 2.0 * cw - ch), -1.0, 0.0)
+                    };
+                    let wx = x + lx * cos_r - ly * sin_r;
+                    let wy = y + lx * sin_r + ly * cos_r;
+                    let wnx = lnx * cos_r - lny * sin_r;
+                    let wny = lnx * sin_r + lny * cos_r;
+                    (wx, wy, wnx, wny)
                 };
                 for k in 0..20 {
                     let fk = k as f32;
                     let dir = if k % 2 == 0 { 1.0 } else { -1.0 };
                     let speed = if k % 2 == 0 { 42.0 } else { 29.0 };
                     let s = (fk / 20.0) * perim + dir * t_now * speed;
-                    let (px, py, nx, ny) = sample_perim(s);
-                    // Turbulent flame-lick modulation (two incommensurate sine waves = organic plasma flicker!)
+                    let (px, py, nx, ny) = sample_perim_rot(s);
                     let turb = 0.5 + 0.5 * (t_now * 6.2 + fk * 1.73).sin() * (t_now * 3.9 - fk * 2.31).cos();
-                    let push = 2.0 + turb * 7.5;
-                    let sz = 16.0 + turb * 18.0;
-                    // Outer warm fiery orange-gold lobe
+                    let push = 2.0 + turb * 7.2;
+                    let sz = (15.0 + turb * 17.0) * (0.75 + 0.25 * lift);
                     draw_tex_centered(
                         a.glow_orb_tex,
                         px + nx * push,
-                        py + ny * push - turb * 3.5,
-                        sz * 1.35,
-                        sz * 1.35,
+                        py + ny * push - turb * 3.2,
+                        sz * 1.32,
+                        sz * 1.32,
                         0.0,
-                        col_a(255, 146, 26, 0.24 + turb * 0.22),
+                        col_a(255, 146, 26, (0.24 + turb * 0.22) * lift),
                     );
-                    // Inner hot golden-ivory plasma core hugging edge
                     draw_tex_centered(
                         a.glow_orb_tex,
                         px + nx * (push * 0.35),
                         py + ny * (push * 0.35),
-                        sz * 0.72,
-                        sz * 0.72,
+                        sz * 0.70,
+                        sz * 0.70,
                         0.0,
-                        col_a(255, 236, 152, 0.26 + turb * 0.26),
+                        col_a(255, 236, 152, (0.26 + turb * 0.26) * lift),
                     );
                 }
-                // 4. Twin racing golden specular glints orbiting opposite sides of card rim
+                // 4. Twin racing golden specular glints orbiting the rotated card perimeter
                 for g_i in 0..2 {
                     let s = ((t_now * 0.55 + g_i as f32 * 0.5).fract()) * perim;
-                    let (gx, gy, _, _) = sample_perim(s);
-                    draw_tex_centered(a.glow_orb_tex, gx, gy, 24.0, 24.0, 0.0, col_a(255, 250, 210, 0.72));
+                    let (gx, gy, _, _) = sample_perim_rot(s);
+                    draw_tex_centered(a.glow_orb_tex, gx, gy, 22.0, 22.0, 0.0, col_a(255, 250, 210, 0.72 * lift));
                 }
                 ffi::EndBlendMode();
             }
         }
         draw_tex_centered(a.tarot_back, x, y, cw, ch, rot, col(255, 255, 255, 255));
-        if lifted {
-            // Delicate Fresnel warm-gold edge sheen (NO harsh white border!)
-            unsafe {
-                ffi::BeginBlendMode(ffi::BlendMode::BLEND_ADDITIVE as i32);
-                ffi::DrawRectangleRoundedLinesEx(
-                    ffi::Rectangle { x: x - cw * 0.5 + 0.5, y: y - ch * 0.5 + 0.5, width: cw - 1.0, height: ch - 1.0 },
-                    0.09,
-                    4,
-                    1.0,
-                    col_a(255, 228, 134, 0.36),
-                );
-                ffi::EndBlendMode();
-            }
-        }
     };
-    for i in 0..8 {
-        if Some(i) != active_cursor {
-            draw_fan_card(i, false);
+
+    // Sort cards by lift so rising/falling "此消彼长" transitions layer cleanly under/over top cat paws!
+    let mut order: [usize; 8] = [0, 1, 2, 3, 4, 5, 6, 7];
+    order.sort_by(|&a_i, &b_i| {
+        app.tarot_card_lift[a_i]
+            .partial_cmp(&app.tarot_card_lift[b_i])
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
+    for &i in &order {
+        if app.tarot_card_lift[i] < 0.35 {
+            draw_fan_card(i);
         }
     }
     draw_tex_fit(a.tarot_paws, 183.3 + shx, shy, 275.6, 113.3, col(255, 255, 255, 255));
-    if let Some(cur) = active_cursor {
-        draw_fan_card(cur, true);
+    for &i in &order {
+        if app.tarot_card_lift[i] >= 0.35 {
+            draw_fan_card(i);
+        }
     }
 
     // 3 Exact 70:135 Gold Card Slots + Slam Bounce + Major Arcana Golden Foil Sweep!
@@ -2782,24 +2809,48 @@ fn draw_tarot(app: &App, a: &Assets) {
         }
     }
 
-    // Bottom-right element-style fading R36S actionable button HUD
-    let ha = app.hud_hint_alpha;
-    if ha > 0.02 {
-        let cy_h = 458.0;
-        let mut rx = 620.0;
-        if app.tarot_diary_open {
-            rx = draw_hud_item_face(a, rx, cy_h, "B", "返回", ha, app.hud_b_down, false);
-            let _ = draw_hud_item_face(a, rx, cy_h, "A", "收回", ha, app.hud_a_down, false);
-        } else {
-            rx = draw_hud_item_face(a, rx, cy_h, "B", "返回", ha, app.hud_b_down, false);
-            rx = draw_hud_item_face(a, rx, cy_h, "Y", "洗牌", ha, app.hud_y_down, false);
-            rx = draw_hud_item_face(a, rx, cy_h, "X", "牌陣", ha, app.hud_x_down, false);
-            if app.tarot_drawn.len() < 3 {
-                rx = draw_hud_item_face(a, rx, cy_h, "A", "抽牌", ha, app.hud_a_down, false);
-                let _ = draw_hud_item_dpad(a, rx, cy_h, "選牌", ha, app.hud_dpad_dir, false);
-            } else {
-                let _ = draw_hud_item_face(a, rx, cy_h, "A", "典籍", ha, app.hud_a_down, false);
-            }
+    // Feather Cat-Teaser Wand (逗猫棒) pointer cursor — floats naturally over cards & Hourglass/Bell/Book!
+    if !app.tarot_diary_open && a.tarot_wand.id != 0 {
+        let w_aspect = a.tarot_wand.height as f32 / a.tarot_wand.width.max(1) as f32;
+        let ww = 78.0_f32;
+        let wh = ww * w_aspect;
+        let kick = app.tarot_wand_click_kick;
+        let rot = (app.tarot_wand_vx * 0.032).clamp(-15.0, 15.0)
+            + (app.time * 3.1).sin() * 2.2
+            - kick * 14.0;
+        let wx = app.tarot_wand_x + kick * 2.5;
+        let wy = app.tarot_wand_y + kick * 4.0;
+        let src = ffi::Rectangle {
+            x: 0.0,
+            y: 0.0,
+            width: a.tarot_wand.width as f32,
+            height: a.tarot_wand.height as f32,
+        };
+        // Pivot directly at the top-left feather tip hotspot (0.09*ww, 0.09*wh)
+        let origin = ffi::Vector2 { x: ww * 0.09, y: wh * 0.09 };
+        unsafe {
+            // Soft warm ambient tip glow
+            ffi::BeginBlendMode(ffi::BlendMode::BLEND_ADDITIVE as i32);
+            draw_tex_centered(a.glow_orb_tex, wx + 4.0, wy + 4.0, 34.0, 34.0, 0.0, col_a(255, 224, 134, 0.36));
+            ffi::EndBlendMode();
+            // Subtle floating drop shadow on velvet table
+            ffi::DrawTexturePro(
+                a.tarot_wand,
+                src,
+                ffi::Rectangle { x: wx + 5.0, y: wy + 8.0, width: ww, height: wh },
+                origin,
+                rot,
+                col(4, 10, 14, 115),
+            );
+            // Crisp watercolor feather cat-teaser wand with fading short handle
+            ffi::DrawTexturePro(
+                a.tarot_wand,
+                src,
+                ffi::Rectangle { x: wx, y: wy, width: ww, height: wh },
+                origin,
+                rot,
+                col(255, 255, 255, 255),
+            );
         }
     }
 }

@@ -46,6 +46,10 @@ pub struct Controls {
     taps: [bool; BUTTONS],
     held: [f32; 4],
     repeat: [bool; 4],
+    dpad_cur: [bool; 4],
+    dpad_prev: [bool; 4],
+    dpad_held: [f32; 4],
+    dpad_repeat: [bool; 4],
     stick: (f32, f32),
     prev_stick: (f32, f32),
     stick_speed: f32,
@@ -69,6 +73,10 @@ impl Controls {
             taps: [false; BUTTONS],
             held: [0.0; 4],
             repeat: [false; 4],
+            dpad_cur: [false; 4],
+            dpad_prev: [false; 4],
+            dpad_held: [0.0; 4],
+            dpad_repeat: [false; 4],
             stick: (0.0, 0.0),
             prev_stick: (0.0, 0.0),
             stick_speed: 0.0,
@@ -106,6 +114,11 @@ impl Controls {
 
     fn update(&mut self, frame: &Frame, dt: f32) {
         let mut buttons = frame.mapped.buttons;
+        self.dpad_prev = self.dpad_cur;
+        for (i, d) in DIRS.iter().enumerate() {
+            self.dpad_cur[i] = buttons[*d as usize];
+            (self.dpad_held[i], self.dpad_repeat[i]) = repeat(self.dpad_held[i], self.dpad_cur[i], dt);
+        }
         self.prev_stick = self.stick;
         self.stick = frame.mapped.sticks[0];
         let dx = self.stick.0 - self.prev_stick.0;
@@ -148,6 +161,13 @@ impl Controls {
                 .iter()
                 .position(|d| *d == b)
                 .is_some_and(|i| self.repeat[i])
+    }
+
+    /// Pure D-pad / arrow-key navigation (excluding analog stick steering so stick can move pointer freely).
+    pub fn dpad_nav(&self, b: Button) -> bool {
+        DIRS.iter().position(|d| *d == b).is_some_and(|i| {
+            (self.dpad_cur[i] && !self.dpad_prev[i]) || self.taps[b as usize] || self.dpad_repeat[i]
+        })
     }
 
     pub fn stick(&self) -> (f32, f32) {

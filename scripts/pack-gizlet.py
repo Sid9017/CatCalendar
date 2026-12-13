@@ -112,6 +112,7 @@ ASSET_COPY_MAP: list[tuple[str, str]] = [
     ("ui/media/tarot/tarot-prop-bell.png", "images/tarot/tarot-prop-bell.png"),
     ("ui/media/tarot/tarot-prop-hourglass.png", "images/tarot/tarot-prop-hourglass.png"),
     ("ui/media/tarot/tarot-prop-book.png", "images/tarot/tarot-prop-book.png"),
+    ("ui/media/tarot/tarot-wand.png", "images/tarot/tarot-wand.png"),
     # English Display Font
     ("ui/fonts/grenze-gotisch.ttf", "fonts/grenze-gotisch.ttf"),
 ]

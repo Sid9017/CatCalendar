@@ -79,6 +79,30 @@ pub struct BeiPiece {
     pub settled: bool,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum TarotFocus {
+    Fan(usize),
+    Hourglass,
+    Bell,
+    Book,
+}
+
+/// Shared 8-card arched Tarot fan layout (cx, cy, angle_deg).
+pub const TAROT_FAN8: [(f32, f32, f32); 8] = [
+    (142.0, 166.0, -25.5),
+    (186.0, 146.0, -18.0),
+    (234.0, 133.0, -10.5),
+    (286.0, 126.0,  -3.2),
+    (344.0, 126.0,   3.2),
+    (396.0, 133.0,  10.5),
+    (444.0, 146.0,  18.0),
+    (488.0, 166.0,  25.5),
+];
+
+pub const TAROT_HOURGLASS_POS: (f32, f32) = (64.0, 213.0);
+pub const TAROT_BELL_POS: (f32, f32) = (68.0, 312.0);
+pub const TAROT_BOOK_POS: (f32, f32) = (571.0, 299.0);
+
 #[derive(Clone, Copy, Debug)]
 pub struct DrawnTarot {
     pub card_idx: usize,
@@ -270,6 +294,16 @@ pub struct App {
     // Tarot (LUNA 78-Card)
     pub tarot_spread_idx: usize,
     pub tarot_fan_cursor: usize,
+    pub tarot_focus: TarotFocus,
+    pub tarot_card_lift: [f32; 8],
+    pub tarot_card_part_x: [f32; 8],
+    pub tarot_prop_glow: [f32; 3], // [hourglass, bell, book]
+    pub tarot_wand_x: f32,
+    pub tarot_wand_y: f32,
+    pub tarot_wand_vx: f32,
+    pub tarot_wand_vy: f32,
+    pub tarot_wand_free: bool,
+    pub tarot_wand_click_kick: f32,
     pub tarot_fan_used: [bool; 8],
     pub tarot_fan_pool: [usize; 8],
     pub tarot_drawn: Vec<DrawnTarot>,
@@ -392,6 +426,16 @@ impl App {
 
             tarot_spread_idx: 0,
             tarot_fan_cursor: 3,
+            tarot_focus: TarotFocus::Fan(3),
+            tarot_card_lift: [0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0],
+            tarot_card_part_x: [0.0; 8],
+            tarot_prop_glow: [0.0; 3],
+            tarot_wand_x: 286.0,
+            tarot_wand_y: 126.0,
+            tarot_wand_vx: 0.0,
+            tarot_wand_vy: 0.0,
+            tarot_wand_free: false,
+            tarot_wand_click_kick: 0.0,
             tarot_fan_used: [false; 8],
             tarot_fan_pool: [10, 11, 17, 20, 27, 31, 48, 58],
             tarot_drawn: Vec::new(),
@@ -821,9 +865,58 @@ impl App {
         }
         self.tarot_drawn.clear();
         self.tarot_fan_cursor = 3;
+        self.tarot_focus = TarotFocus::Fan(3);
         self.tarot_diary_open = false;
         self.tarot_diary_t = 0.0;
         self.tarot_flight.active = false;
+    }
+
+    fn tarot_focus_anchor(focus: TarotFocus) -> (f32, f32) {
+        match focus {
+            TarotFocus::Fan(i) => {
+                let (fx, fy, deg) = TAROT_FAN8[i.min(7)];
+                let rad = deg.to_radians();
+                (fx + rad.sin() * 14.0, fy - rad.cos() * 14.0)
+            }
+            TarotFocus::Hourglass => TAROT_HOURGLASS_POS,
+            TarotFocus::Bell => TAROT_BELL_POS,
+            TarotFocus::Book => TAROT_BOOK_POS,
+        }
+    }
+
+    fn first_unused_fan(&self, from_right: bool) -> Option<usize> {
+        if from_right {
+            (0..8).rev().find(|&i| !self.tarot_fan_used[i])
+        } else {
+            (0..8).find(|&i| !self.tarot_fan_used[i])
+        }
+    }
+
+    fn trigger_tarot_hourglass(&mut self, sfx: &SoundBank) {
+        self.tarot_hourglass_spin = 1.0;
+        self.emit_tarot_sand_cascade(TAROT_HOURGLASS_POS.0, TAROT_HOURGLASS_POS.1);
+        self.reshuffle_tarot();
+        self.show_explain("沙漏倒轉：七十八張 LUNA 牌陣已重新洗勻。");
+        sfx.play(Sfx::Card);
+    }
+
+    fn trigger_tarot_bell(&mut self, sfx: &SoundBank) {
+        self.tarot_spread_idx = (self.tarot_spread_idx + 1) % TAROT_SPREADS.len();
+        self.tarot_bell_shake = 1.0;
+        self.emit_tarot_prop_burst(TAROT_BELL_POS.0, TAROT_BELL_POS.1, 20);
+        self.show_explain(format!("牌陣已切換：{}", TAROT_SPREADS[self.tarot_spread_idx].0));
+        sfx.play(Sfx::Bell);
+    }
+
+    fn trigger_tarot_book(&mut self, sfx: &SoundBank) {
+        if !self.tarot_drawn.is_empty() {
+            self.tarot_diary_open = !self.tarot_diary_open;
+            sfx.play(Sfx::Card);
+        } else {
+            self.emit_tarot_prop_burst(TAROT_BOOK_POS.0, TAROT_BOOK_POS.1, 14);
+            self.show_explain("請先由扇面抽取牌面，再翻閱星諭典籍。");
+            sfx.play(Sfx::Tick);
+        }
     }
 
     fn draw_tarot_card(&mut self, sfx: &SoundBank) {
@@ -847,11 +940,11 @@ impl App {
         let card_idx = self.tarot_fan_pool[fan_idx];
         let reversed = self.rand_f32() < 0.30;
         let slot_idx = self.tarot_drawn.len();
-        const FAN_POS: [(f32, f32); 8] = [
-            (142.0, 138.0), (186.0, 118.0), (234.0, 105.0), (286.0, 98.0),
-            (344.0, 98.0),  (396.0, 105.0), (444.0, 118.0), (488.0, 138.0),
-        ];
-        let (start_x, start_y) = FAN_POS[fan_idx.min(7)];
+        let (fx, fy, fdeg) = TAROT_FAN8[fan_idx.min(7)];
+        let frad = fdeg.to_radians();
+        let lift = self.tarot_card_lift[fan_idx.min(7)];
+        let start_x = fx + self.tarot_card_part_x[fan_idx.min(7)] + frad.sin() * (24.0 * lift);
+        let start_y = fy - frad.cos() * (24.0 * lift);
         let end_x = 222.0 + slot_idx as f32 * 98.0;
         let end_y = 286.0;
         self.tarot_flight = TarotFlight {
@@ -870,12 +963,18 @@ impl App {
         self.tarot_flight_trail.push((start_x, start_y));
         // Launch burst from lifted fan card
         self.emit_tarot_prop_burst(start_x, start_y, 20);
-        // Move cursor to next unused card
-        for step in 1..=8 {
-            let cand = (fan_idx + step) % 8;
-            if !self.tarot_fan_used[cand] {
-                self.tarot_fan_cursor = cand;
-                break;
+        // Move cursor to next unused card (or guide wand to Book once 3rd card is drawn!)
+        if self.tarot_drawn.len() + 1 >= 3 {
+            self.tarot_focus = TarotFocus::Book;
+            self.tarot_wand_free = false;
+        } else {
+            for step in 1..=8 {
+                let cand = (fan_idx + step) % 8;
+                if !self.tarot_fan_used[cand] {
+                    self.tarot_fan_cursor = cand;
+                    self.tarot_focus = TarotFocus::Fan(cand);
+                    break;
+                }
             }
         }
         sfx.play(Sfx::Card);
@@ -1043,20 +1142,22 @@ impl App {
             }
         }
 
-        // Ambient golden embers around hovered fan card OR open diary
+        // Ambient golden embers around lifted fan card OR hovered prop OR open diary
         if self.tarot_diary_open {
             if self.rand_f32() < 0.65 {
                 self.emit_tarot_edge_embers(320.0, 240.0, 520.0, 360.0, 1, 0.72);
             }
         } else {
-            if self.tarot_drawn.len() < 3 && !self.tarot_flight.active && !self.tarot_fan_used[self.tarot_fan_cursor] {
-                const FAN_HOVER: [(f32, f32); 8] = [
-                    (142.0, 138.0), (186.0, 118.0), (234.0, 105.0), (286.0, 98.0),
-                    (344.0, 98.0),  (396.0, 105.0), (444.0, 118.0), (488.0, 138.0),
-                ];
-                let (hx, hy) = FAN_HOVER[self.tarot_fan_cursor.min(7)];
-                if self.rand_f32() < 0.85 {
-                    self.emit_tarot_edge_embers(hx, hy, 70.0, 136.0, 2, 0.95);
+            if let TarotFocus::Fan(cur) = self.tarot_focus {
+                if self.tarot_drawn.len() < 3 && !self.tarot_flight.active && !self.tarot_fan_used[cur] && self.tarot_card_lift[cur] > 0.35 {
+                    let (fx, fy, fdeg) = TAROT_FAN8[cur.min(7)];
+                    let frad = fdeg.to_radians();
+                    let lift = self.tarot_card_lift[cur];
+                    let hx = fx + self.tarot_card_part_x[cur] + frad.sin() * (24.0 * lift);
+                    let hy = fy - frad.cos() * (24.0 * lift);
+                    if self.rand_f32() < 0.85 {
+                        self.emit_tarot_edge_embers(hx, hy, 68.0, 130.0, 2, 0.95);
+                    }
                 }
             }
             // Ambient shimmer on revealed slots
@@ -1724,8 +1825,137 @@ impl App {
                 if self.tarot_bell_shake > 0.0 {
                     self.tarot_bell_shake = (self.tarot_bell_shake - dt * 3.0).max(0.0);
                 }
+                if self.tarot_wand_click_kick > 0.0 {
+                    self.tarot_wand_click_kick = (self.tarot_wand_click_kick - dt * 5.2).max(0.0);
+                }
                 let td = if self.tarot_diary_open { 1.0 } else { 0.0 };
                 self.tarot_diary_t += (td - self.tarot_diary_t).clamp(-dt / 0.32, dt / 0.32);
+
+                // Smooth spring "此消彼长" (rise-and-fall) for all 8 fan cards + neighbor parting + 3 desk props!
+                let focused_fan = match self.tarot_focus {
+                    TarotFocus::Fan(i) if !self.tarot_diary_open && self.tarot_drawn.len() < 3 && !self.tarot_fan_used[i] => Some(i),
+                    _ => None,
+                };
+                let lift_k = 1.0 - (-14.0 * dt).exp();
+                let part_k = 1.0 - (-12.5 * dt).exp();
+                for i in 0..8 {
+                    let tgt_lift = if focused_fan == Some(i) { 1.0 } else { 0.0 };
+                    self.tarot_card_lift[i] += (tgt_lift - self.tarot_card_lift[i]) * lift_k;
+                    let tgt_part = if let Some(cur) = focused_fan {
+                        let d = i as i32 - cur as i32;
+                        if d == 0 {
+                            0.0
+                        } else if d.abs() == 1 {
+                            (d as f32) * 10.5
+                        } else if d.abs() == 2 {
+                            (d as f32).signum() * 4.5
+                        } else {
+                            0.0
+                        }
+                    } else {
+                        0.0
+                    };
+                    self.tarot_card_part_x[i] += (tgt_part - self.tarot_card_part_x[i]) * part_k;
+                }
+                let prop_targets = [
+                    if !self.tarot_diary_open && self.tarot_focus == TarotFocus::Hourglass { 1.0 } else { 0.0 },
+                    if !self.tarot_diary_open && self.tarot_focus == TarotFocus::Bell { 1.0 } else { 0.0 },
+                    if !self.tarot_diary_open && (self.tarot_focus == TarotFocus::Book || self.tarot_drawn.len() >= 3) { 1.0 } else { 0.0 },
+                ];
+                let prop_k = 1.0 - (-10.0 * dt).exp();
+                for p_i in 0..3 {
+                    self.tarot_prop_glow[p_i] += (prop_targets[p_i] - self.tarot_prop_glow[p_i]) * prop_k;
+                }
+
+                // Feather Cat-Teaser Wand (逗猫棒) pointer: Left Analog Stick + macOS Mouse + D-pad magnetic glide!
+                let prev_wx = self.tarot_wand_x;
+                let prev_wy = self.tarot_wand_y;
+                let mut mouse_clicked = false;
+                if !self.tarot_diary_open {
+                    // 1. Left Analog Stick free pointer movement (R36S handheld!)
+                    if slx.hypot(sly) > 0.14 {
+                        self.tarot_wand_free = true;
+                        self.tarot_wand_x = (self.tarot_wand_x + slx * 310.0 * dt).clamp(18.0, 622.0);
+                        self.tarot_wand_y = (self.tarot_wand_y + sly * 310.0 * dt).clamp(18.0, 462.0);
+                    }
+                    // 2. macOS Mouse pointer movement & click (preview window!)
+                    #[cfg(not(feature = "gizlet-os"))]
+                    unsafe {
+                        let md = raylib_sys::GetMouseDelta();
+                        if md.x.abs() > 0.1 || md.y.abs() > 0.1 {
+                            let mp = raylib_sys::GetMousePosition();
+                            let sw = raylib_sys::GetScreenWidth().max(1) as f32;
+                            let sh = raylib_sys::GetScreenHeight().max(1) as f32;
+                            let sc = (sw / 640.0).min(sh / 480.0);
+                            let ox = (sw - 640.0 * sc) * 0.5;
+                            let oy = (sh - 480.0 * sc) * 0.5;
+                            self.tarot_wand_x = ((mp.x - ox) / sc).clamp(12.0, 628.0);
+                            self.tarot_wand_y = ((mp.y - oy) / sc).clamp(12.0, 468.0);
+                            self.tarot_wand_free = true;
+                        }
+                        if raylib_sys::IsMouseButtonPressed(raylib_sys::MouseButton::MOUSE_BUTTON_LEFT as i32) {
+                            mouse_clicked = true;
+                        }
+                    }
+
+                    // 3. When wand is moved freely (stick or mouse), hit-test Hourglass / Bell / Book / 8 Fan Cards!
+                    if self.tarot_wand_free {
+                        let wx = self.tarot_wand_x;
+                        let wy = self.tarot_wand_y;
+                        let mut hit: Option<TarotFocus> = None;
+                        if (wx - TAROT_HOURGLASS_POS.0).hypot(wy - TAROT_HOURGLASS_POS.1) < 44.0 {
+                            hit = Some(TarotFocus::Hourglass);
+                        } else if (wx - TAROT_BELL_POS.0).hypot(wy - TAROT_BELL_POS.1) < 42.0 {
+                            hit = Some(TarotFocus::Bell);
+                        } else if (wx - TAROT_BOOK_POS.0).hypot(wy - TAROT_BOOK_POS.1) < 48.0 {
+                            hit = Some(TarotFocus::Book);
+                        } else if self.tarot_drawn.len() < 3 {
+                            let mut best_d = 56.0_f32;
+                            for i in 0..8 {
+                                if self.tarot_fan_used[i] {
+                                    continue;
+                                }
+                                let (fx, fy, fdeg) = TAROT_FAN8[i];
+                                let frad = fdeg.to_radians();
+                                let lift = self.tarot_card_lift[i];
+                                let cx = fx + self.tarot_card_part_x[i] + frad.sin() * (24.0 * lift);
+                                let cy = fy - frad.cos() * (24.0 * lift);
+                                let dx = wx - cx;
+                                let dy = wy - cy;
+                                // Rotate point into card's local fan frame for accurate tilted card hit-test!
+                                let lx_c = dx * frad.cos() + dy * frad.sin();
+                                let ly_c = -dx * frad.sin() + dy * frad.cos();
+                                if lx_c.abs() <= 38.0 && ly_c.abs() <= 68.0 {
+                                    let d = dx.hypot(dy);
+                                    if d < best_d {
+                                        best_d = d;
+                                        hit = Some(TarotFocus::Fan(i));
+                                    }
+                                }
+                            }
+                        }
+                        if let Some(new_focus) = hit {
+                            if new_focus != self.tarot_focus {
+                                self.tarot_focus = new_focus;
+                                if let TarotFocus::Fan(i) = new_focus {
+                                    self.tarot_fan_cursor = i;
+                                }
+                                sfx.play(Sfx::Tick);
+                            }
+                        }
+                    } else {
+                        // D-pad snap mode: smoothly glide the feather wand right onto the focused target!
+                        let (tx, ty) = Self::tarot_focus_anchor(self.tarot_focus);
+                        let gk = 1.0 - (-13.0 * dt).exp();
+                        self.tarot_wand_x += (tx - self.tarot_wand_x) * gk;
+                        self.tarot_wand_y += (ty - self.tarot_wand_y) * gk;
+                    }
+                }
+                let raw_vx = (self.tarot_wand_x - prev_wx) / dt.max(0.008);
+                let raw_vy = (self.tarot_wand_y - prev_wy) / dt.max(0.008);
+                let vk = 1.0 - (-14.0 * dt).exp();
+                self.tarot_wand_vx += (raw_vx - self.tarot_wand_vx) * vk;
+                self.tarot_wand_vy += (raw_vy - self.tarot_wand_vy) * vk;
 
                 if self.tarot_flight.active {
                     self.tarot_flight.t += dt / 0.58;
@@ -1797,50 +2027,142 @@ impl App {
                     return;
                 }
                 if ctrl.pressed(Button::Y) {
-                    self.tarot_hourglass_spin = 1.0;
-                    self.emit_tarot_sand_cascade(64.0, 213.0);
-                    self.reshuffle_tarot();
-                    self.show_explain("沙漏倒轉：七十八張 LUNA 牌陣已重新洗勻。");
-                    sfx.play(Sfx::Card);
+                    self.tarot_focus = TarotFocus::Hourglass;
+                    self.tarot_wand_free = false;
+                    self.tarot_wand_click_kick = 1.0;
+                    self.trigger_tarot_hourglass(sfx);
                     return;
                 }
                 if ctrl.pressed(Button::X) {
-                    self.tarot_spread_idx = (self.tarot_spread_idx + 1) % TAROT_SPREADS.len();
-                    self.tarot_bell_shake = 1.0;
-                    self.emit_tarot_prop_burst(68.0, 312.0, 20);
-                    self.show_explain(format!("牌陣已切換：{}", TAROT_SPREADS[self.tarot_spread_idx].0));
-                    sfx.play(Sfx::Bell);
+                    self.tarot_focus = TarotFocus::Bell;
+                    self.tarot_wand_free = false;
+                    self.tarot_wand_click_kick = 1.0;
+                    self.trigger_tarot_bell(sfx);
                     return;
                 }
 
                 if !self.tarot_diary_open {
-                    if ctrl.nav(Button::Left) {
-                        for step in 1..=8 {
-                            let c = (self.tarot_fan_cursor + 8 - step) % 8;
-                            if !self.tarot_fan_used[c] {
-                                self.tarot_fan_cursor = c;
+                    if ctrl.dpad_nav(Button::Left) {
+                        self.tarot_wand_free = false;
+                        match self.tarot_focus {
+                            TarotFocus::Fan(cur) => {
+                                if let Some(prev) = (0..cur).rev().find(|&i| !self.tarot_fan_used[i]) {
+                                    self.tarot_fan_cursor = prev;
+                                    self.tarot_focus = TarotFocus::Fan(prev);
+                                } else {
+                                    self.tarot_focus = TarotFocus::Hourglass;
+                                }
                                 sfx.play(Sfx::Tick);
-                                break;
                             }
-                        }
-                    } else if ctrl.nav(Button::Right) {
-                        for step in 1..=8 {
-                            let c = (self.tarot_fan_cursor + step) % 8;
-                            if !self.tarot_fan_used[c] {
-                                self.tarot_fan_cursor = c;
+                            TarotFocus::Book => {
+                                if self.tarot_drawn.len() < 3 {
+                                    if let Some(r) = self.first_unused_fan(true) {
+                                        self.tarot_fan_cursor = r;
+                                        self.tarot_focus = TarotFocus::Fan(r);
+                                    } else {
+                                        self.tarot_focus = TarotFocus::Bell;
+                                    }
+                                } else {
+                                    self.tarot_focus = TarotFocus::Bell;
+                                }
                                 sfx.play(Sfx::Tick);
-                                break;
                             }
+                            TarotFocus::Hourglass | TarotFocus::Bell => {}
                         }
-                    } else if ctrl.pressed(Button::A) {
-                        if self.tarot_drawn.len() < 3 {
-                            self.draw_tarot_card(sfx);
-                        } else {
-                            self.tarot_diary_open = true;
-                            sfx.play(Sfx::Card);
+                    } else if ctrl.dpad_nav(Button::Right) {
+                        self.tarot_wand_free = false;
+                        match self.tarot_focus {
+                            TarotFocus::Fan(cur) => {
+                                if let Some(nxt) = ((cur + 1)..8).find(|&i| !self.tarot_fan_used[i]) {
+                                    self.tarot_fan_cursor = nxt;
+                                    self.tarot_focus = TarotFocus::Fan(nxt);
+                                } else {
+                                    self.tarot_focus = TarotFocus::Book;
+                                }
+                                sfx.play(Sfx::Tick);
+                            }
+                            TarotFocus::Hourglass => {
+                                if self.tarot_drawn.len() < 3 {
+                                    if let Some(l) = self.first_unused_fan(false) {
+                                        self.tarot_fan_cursor = l;
+                                        self.tarot_focus = TarotFocus::Fan(l);
+                                    } else {
+                                        self.tarot_focus = TarotFocus::Book;
+                                    }
+                                } else {
+                                    self.tarot_focus = TarotFocus::Book;
+                                }
+                                sfx.play(Sfx::Tick);
+                            }
+                            TarotFocus::Bell => {
+                                self.tarot_focus = TarotFocus::Book;
+                                sfx.play(Sfx::Tick);
+                            }
+                            TarotFocus::Book => {}
+                        }
+                    } else if ctrl.dpad_nav(Button::Down) {
+                        self.tarot_wand_free = false;
+                        match self.tarot_focus {
+                            TarotFocus::Fan(cur) => {
+                                self.tarot_focus = if cur <= 3 { TarotFocus::Hourglass } else { TarotFocus::Book };
+                                sfx.play(Sfx::Tick);
+                            }
+                            TarotFocus::Hourglass => {
+                                self.tarot_focus = TarotFocus::Bell;
+                                sfx.play(Sfx::Tick);
+                            }
+                            TarotFocus::Book => {
+                                self.tarot_focus = TarotFocus::Bell;
+                                sfx.play(Sfx::Tick);
+                            }
+                            TarotFocus::Bell => {}
+                        }
+                    } else if ctrl.dpad_nav(Button::Up) {
+                        self.tarot_wand_free = false;
+                        match self.tarot_focus {
+                            TarotFocus::Bell => {
+                                self.tarot_focus = TarotFocus::Hourglass;
+                                sfx.play(Sfx::Tick);
+                            }
+                            TarotFocus::Hourglass => {
+                                if self.tarot_drawn.len() < 3 {
+                                    if let Some(l) = self.first_unused_fan(false) {
+                                        self.tarot_fan_cursor = l;
+                                        self.tarot_focus = TarotFocus::Fan(l);
+                                        sfx.play(Sfx::Tick);
+                                    }
+                                }
+                            }
+                            TarotFocus::Book => {
+                                if self.tarot_drawn.len() < 3 {
+                                    if let Some(r) = self.first_unused_fan(true) {
+                                        self.tarot_fan_cursor = r;
+                                        self.tarot_focus = TarotFocus::Fan(r);
+                                        sfx.play(Sfx::Tick);
+                                    }
+                                }
+                            }
+                            TarotFocus::Fan(_) => {}
+                        }
+                    } else if ctrl.pressed(Button::A) || mouse_clicked {
+                        self.tarot_wand_click_kick = 1.0;
+                        self.emit_tarot_edge_embers(self.tarot_wand_x, self.tarot_wand_y, 16.0, 16.0, 6, 1.1);
+                        match self.tarot_focus {
+                            TarotFocus::Fan(i) => {
+                                if self.tarot_drawn.len() < 3 && !self.tarot_fan_used[i] {
+                                    self.tarot_fan_cursor = i;
+                                    self.draw_tarot_card(sfx);
+                                } else if self.tarot_drawn.len() >= 3 {
+                                    self.tarot_diary_open = true;
+                                    sfx.play(Sfx::Card);
+                                }
+                            }
+                            TarotFocus::Hourglass => self.trigger_tarot_hourglass(sfx),
+                            TarotFocus::Bell => self.trigger_tarot_bell(sfx),
+                            TarotFocus::Book => self.trigger_tarot_book(sfx),
                         }
                     }
-                } else if ctrl.pressed(Button::A) {
+                } else if ctrl.pressed(Button::A) || mouse_clicked {
                     self.tarot_diary_open = false;
                     sfx.play(Sfx::Card);
                 }

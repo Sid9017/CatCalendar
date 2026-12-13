@@ -80,11 +80,27 @@ fn main() {
     let mut app = App::new();
 
     let start = unsafe { ffi::GetTime() };
+    #[cfg(not(feature = "gizlet-os"))]
+    let mut cursor_hidden = false;
     while !unsafe { ffi::WindowShouldClose() } {
         let dt = unsafe { ffi::GetFrameTime() }.clamp(0.001, 0.05);
         let now = unsafe { ffi::GetTime() } - start;
         controls.poll(dt, now);
         app.update(dt, &controls, &sfx);
+        #[cfg(not(feature = "gizlet-os"))]
+        {
+            let want_hide = app.screen == app::Screen::Tarot && !app.tarot_diary_open;
+            if want_hide != cursor_hidden {
+                unsafe {
+                    if want_hide {
+                        ffi::HideCursor();
+                    } else {
+                        ffi::ShowCursor();
+                    }
+                }
+                cursor_hidden = want_hide;
+            }
+        }
         draw_app(&app, &assets);
     }
 
