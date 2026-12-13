@@ -1,0 +1,63 @@
+name: Publish to Gizlet Store
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag to publish to Gizlet Store (e.g. v0.1.0)
+        required: true
+        type: string
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  publish:
+    name: Index and verify on Gizlet Store
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - name: Submit release to Gizlet Store and wait for checks
+        env:
+          STORE_API: https://gizlet.io/api
+          RELEASE_TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          oidc_token=$(curl --fail --silent --show-error --max-time 20 \
+            -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+            --get --data-urlencode "audience=$STORE_API" "$ACTIONS_ID_TOKEN_REQUEST_URL" | jq -er '.value')
+          echo "::add-mask::$oidc_token"
+          body=$(jq -cn --arg tag "$RELEASE_TAG" '{tag: $tag}')
+          if ! response=$(curl --fail-with-body --silent --show-error --max-time 60 \
+            -H "Authorization: Bearer $oidc_token" -H 'Content-Type: application/json' \
+            --data "$body" "$STORE_API/v1/publish"); then
+            printf 'Store publish failed: %s\n' "$response" >&2
+            exit 1
+          fi
+          status_url=$(jq -er '.status_url' <<< "$response")
+          share_url=$(jq -er '.share_url' <<< "$response")
+          printf 'Store page: %s\nRelease status: %s\n' "$share_url" "$status_url"
+
+          deadline=$((SECONDS + 600))
+          while (( SECONDS < deadline )); do
+            if response=$(curl --fail --silent --show-error --max-time 15 "$status_url"); then
+              status=$(jq -er '.status' <<< "$response")
+              case "$status" in
+                ready)
+                  jq -r '"Visibility: \(.visibility)", (.warnings[]? | "Warning: \(.)")' <<< "$response"
+                  printf 'Gizlet Store: [%s](%s)\n' "$RELEASE_TAG" "$share_url" >> "$GITHUB_STEP_SUMMARY"
+                  exit 0
+                  ;;
+                failed)
+                  jq -r '.error // "Store checks failed"' <<< "$response" >&2
+                  exit 1
+                  ;;
+                pending|mirroring|checking) printf 'Store status: %s\n' "$status" ;;
+                *) printf 'Unexpected Store status: %s\n' "$status" >&2; exit 1 ;;
+              esac
+            fi
+            sleep 8
+          done
+          echo '::error::Timed out waiting for Gizlet Store checks.'
+          exit 1
