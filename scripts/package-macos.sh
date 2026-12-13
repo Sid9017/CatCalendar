@@ -8,7 +8,7 @@ app=dist/CatCalendar.app
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources/Licenses"
 install -m 755 target/release/cat-calendar-preview "$app/Contents/MacOS/CatCalendar"
 cp scripts/Info.plist "$app/Contents/Info.plist"
-cp ui/fonts/*-OFL.txt ui/vendor/lunar-LICENSE.txt "$app/Contents/Resources/Licenses/"
+cp ui/fonts/*-OFL.txt ui/fonts/*-LICENSE.txt ui/vendor/lunar-LICENSE.txt "$app/Contents/Resources/Licenses/"
 if [ -f scripts/AppIcon.png ]; then
   iconset="dist/AppIcon.iconset"
   rm -rf "$iconset"

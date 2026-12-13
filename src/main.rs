@@ -44,10 +44,10 @@ fn resource(path: &str) -> Option<(&'static str, &'static [u8])> {
             include_bytes!("../ui/vendor/lunar.js"),
         ),
 
-        // Bundled offline fonts (Qiji woodblock calligraphy for all Chinese + Grenze Gotisch for Blue Calendar)
-        "/fonts/qiji-combo.woff2" => (
+        // Bundled offline fonts (Huiwen-mincho classical lead-type Ming + LXGW WenKai TC fallback + Grenze Gotisch)
+        "/fonts/huiwen-mincho.woff2" => (
             "font/woff2",
-            include_bytes!("../ui/fonts/qiji-combo.woff2"),
+            include_bytes!("../ui/fonts/huiwen-mincho.woff2"),
         ),
         "/fonts/lxgw-wenkai-tc-bold.woff2" => (
             "font/woff2",
@@ -342,7 +342,8 @@ fn all_embedded_resources_resolve() {
         "/divination.js",
         "/cat-calendar.js",
         "/mingpan-rituals.js",
-        "/fonts/qiji-combo.woff2",
+        "/fonts/huiwen-mincho.woff2",
+        "/fonts/lxgw-wenkai-tc-bold.woff2",
         "/fonts/grenze-gotisch.ttf",
         "/media/home-dual-scrolls.jpg",
         "/media/scroll-blue-pull.mp4",

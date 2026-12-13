@@ -1,0 +1,4 @@
+Huiwen-mincho (匯文明朝體 / huiwenmincho-improved 20241203)
+Source: https://github.com/bosswnx/huiwenmincho-improved
+License: CC0 1.0 Universal (Public Domain Dedication)
+https://creativecommons.org/publicdomain/zero/1.0/

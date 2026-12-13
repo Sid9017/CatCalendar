@@ -736,11 +736,11 @@
       bwCtx.strokeRect(24, 24, 592, 432);
 
       bwCtx.fillStyle = '#120f0c';
-      bwCtx.font = '700 22px "MiaoliBrush", serif';
+      bwCtx.font = '700 22px "MiaoliBrush", "MiaoliFallback", "Songti TC", serif';
       bwCtx.textAlign = 'center';
       bwCtx.textBaseline = 'alphabetic';
       bwCtx.fillText('四 柱 八 字 · 生 辰 撥 輪', cx, 54);
-      bwCtx.font = '600 15px "MiaoliBrush", serif';
+      bwCtx.font = '600 15px "MiaoliBrush", "MiaoliFallback", "Songti TC", serif';
       bwCtx.fillStyle = '#2b241d';
       bwCtx.fillText(`${data.lunarLine} · ${bazi.gender}`, cx, 78);
 
@@ -766,7 +766,7 @@
       });
 
       bwCtx.fillStyle = '#16120e';
-      bwCtx.font = '700 15px "MiaoliBrush", serif';
+      bwCtx.font = '700 15px "MiaoliBrush", "MiaoliFallback", "Songti TC", serif';
       bwCtx.textAlign = 'center';
       bwCtx.textBaseline = 'middle';
       for (let i = 0; i < 12; i++) {
@@ -794,10 +794,10 @@
         bwCtx.fillRect(c.x - 60, c.y - 34, 120, 68);
         bwCtx.strokeRect(c.x - 60, c.y - 34, 120, 68);
         bwCtx.fillStyle = '#2b241d';
-        bwCtx.font = '700 14px "MiaoliBrush", serif';
+        bwCtx.font = '700 14px "MiaoliBrush", "MiaoliFallback", "Songti TC", serif';
         bwCtx.fillText(c.label, c.x, c.y - 13);
         bwCtx.fillStyle = '#110e0b';
-        bwCtx.font = '800 20px "MiaoliBrush", serif';
+        bwCtx.font = '800 20px "MiaoliBrush", "MiaoliFallback", "Songti TC", serif';
         bwCtx.fillText(c.val, c.x, c.y + 14);
       });
 
@@ -809,13 +809,13 @@
       bwCtx.lineWidth = 1.8;
       bwCtx.stroke();
       bwCtx.fillStyle = '#110e0b';
-      bwCtx.font = '800 16px "MiaoliBrush", serif';
+      bwCtx.font = '800 16px "MiaoliBrush", "MiaoliFallback", "Songti TC", serif';
       bwCtx.fillText('按Ａ落印', cx, cy - 9);
-      bwCtx.font = '700 14px "MiaoliBrush", serif';
+      bwCtx.font = '700 14px "MiaoliBrush", "MiaoliFallback", "Songti TC", serif';
       bwCtx.fillText('起三折盤', cx, cy + 12);
 
       bwCtx.fillStyle = '#15120f';
-      bwCtx.font = '700 15.5px "MiaoliBrush", serif';
+      bwCtx.font = '700 15.5px "MiaoliBrush", "MiaoliFallback", "Songti TC", serif';
       const pLine = data.pillars.slice().reverse().map(p => `${p.key}${STEMS[p.s]}${BRANCHES[p.b]}`).join(' · ');
       bwCtx.fillText(`${pLine}（${bazi.gender} · Ｘ切換）`, cx, 436);
     }
@@ -1113,7 +1113,7 @@
         // In-progress large pure-black-ink Yao lines on left desktop (20-22px, ZERO progress ring!)
         if (!turtle.done) {
           ctx.fillStyle = '#0f0c09';
-          ctx.font = '800 22px "MiaoliBrush", serif';
+          ctx.font = '800 22px "MiaoliBrush", "MiaoliFallback", "Songti TC", serif';
           ctx.textAlign = 'left';
           ctx.textBaseline = 'alphabetic';
           ctx.fillText(turtle.throws.length === 0 ? '搖動龜殼 · 起六爻' : `已成第${cnNum(turtle.throws.length)}爻（尚餘${cnNum(6 - turtle.throws.length)}爻）`, 28, 124);
@@ -1124,7 +1124,7 @@
             ctx.save();
             ctx.globalAlpha = t.inkAlpha;
             ctx.fillStyle = '#0e0b09';
-            ctx.font = '700 20px "MiaoliBrush", serif';
+            ctx.font = '700 20px "MiaoliBrush", "MiaoliFallback", "Songti TC", serif';
             ctx.fillText(YAO_POS[idx], 28, y + 7);
             ctx.beginPath();
             if (isYang) {
@@ -1134,7 +1134,7 @@
               ctx.roundRect(171, y - 5, 57, 11, 4);
             }
             ctx.fill();
-            ctx.font = '700 20px "MiaoliBrush", serif';
+            ctx.font = '700 20px "MiaoliBrush", "MiaoliFallback", "Songti TC", serif';
             ctx.fillText(t.label, 242, y + 7);
             ctx.restore();
           });
