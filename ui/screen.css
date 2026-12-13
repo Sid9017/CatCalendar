@@ -1209,31 +1209,97 @@ body {
 .sb-sub { font-size: 21px; font-weight: 700; letter-spacing: 2px; margin-top: 10px; color: #16120e; }
 .sb-poem { font-size: 19px; line-height: 1.62; letter-spacing: 1px; margin-top: 16px; font-weight: 700; color: #120f0c; text-wrap: balance; }
 
-/* Sub-mode Ink Switch on Liuyao Desktop */
+/* Sub-mode Diegetic Prop Icon Switch (Top-Left: Bronze Shell <-> Shengbei Pair, ZERO text!) */
 .mp-sub-switch {
   position: absolute;
-  top: 14px; left: 16px;
+  top: 12px;
+  left: 16px;
   z-index: 12;
   display: flex;
-  gap: 8px;
+  align-items: center;
+  gap: 10px;
   opacity: 0;
   pointer-events: none;
-  transition: opacity .22s ease;
+  transition: opacity .26s ease;
 }
 .mp-sub-switch.show { opacity: 1; pointer-events: auto; }
 .mp-sub-btn {
-  border: 1.4px solid rgba(16, 13, 10, 0.55);
-  background: rgba(242, 232, 210, 0.74);
-  color: #13100d;
-  font-family: 'MiaoliBrush', 'MiaoliFallback', "Songti TC", serif;
-  font-size: 16px;
-  font-weight: 700;
-  letter-spacing: 2px;
-  padding: 5px 14px;
+  position: relative;
+  width: 48px;
+  height: 48px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   cursor: pointer;
   outline: none;
+  opacity: 0.48;
+  transform: scale(0.88);
+  filter: saturate(0.75) drop-shadow(0 3px 4px rgba(8, 22, 26, 0.36));
+  transition: opacity .36s cubic-bezier(.32, .08, .24, 1),
+              transform .36s cubic-bezier(.32, .08, .24, 1),
+              filter .36s cubic-bezier(.32, .08, .24, 1);
 }
-.mp-sub-btn.active { background: #161310; color: #f1e6ce; }
+.mp-sub-btn:hover {
+  opacity: 0.84;
+  transform: scale(0.96);
+}
+.mp-sub-btn.active {
+  opacity: 1;
+  transform: scale(1.06);
+  filter:
+    drop-shadow(0 0 4px rgba(255, 238, 184, 0.94))
+    drop-shadow(0 0 12px rgba(246, 206, 118, 0.72))
+    drop-shadow(0 4px 6px rgba(8, 22, 26, 0.42))
+    brightness(1.06);
+}
+.mp-sub-btn::after {
+  content: "";
+  position: absolute;
+  bottom: -2px;
+  left: 50%;
+  width: 22px;
+  height: 2.5px;
+  border-radius: 2px;
+  background: rgba(255, 236, 178, 0.92);
+  box-shadow: 0 0 6px rgba(246, 206, 118, 0.85);
+  transform: translateX(-50%) scaleX(0.3);
+  opacity: 0;
+  transition: opacity .36s ease, transform .36s ease;
+}
+.mp-sub-btn.active::after {
+  opacity: 1;
+  transform: translateX(-50%) scaleX(1);
+}
+.mp-sub-ico-shell {
+  width: 42px;
+  height: 42px;
+  object-fit: contain;
+  pointer-events: none;
+}
+.mp-sub-ico-bei {
+  position: relative;
+  width: 44px;
+  height: 42px;
+  pointer-events: none;
+}
+.mp-sub-ico-bei img {
+  position: absolute;
+  top: 4px;
+  width: 24px;
+  height: 36px;
+  object-fit: contain;
+}
+.mp-sub-ico-bei .bei-l {
+  left: 2px;
+  transform: rotate(-18deg);
+}
+.mp-sub-ico-bei .bei-r {
+  right: 2px;
+  transform: rotate(20deg);
+}
 
 /* Transient Bottom Explain Bar (Hidden by Default -> Fade-in on Trigger -> Auto Blur & Fade-out after 3.4s) */
 .mp-explain {

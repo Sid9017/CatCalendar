@@ -233,10 +233,17 @@
     <!-- Phase 3: Desktop Liuyao / Shengbei Pure-Black-Ink Result (ZERO Book, ZERO Box!) -->
     <div class="mp-desk-result" id="mpLiuyaoResult" style="display:none"></div>
 
-    <!-- Sub-mode Ink Switch on Liuyao Desktop -->
+    <!-- Sub-mode Diegetic Prop Icon Switch (Top-Left: Bronze Shell <-> Crescent Shengbei, ZERO text!) -->
     <div class="mp-sub-switch" id="mpLiuyaoSub">
-      <button class="mp-sub-btn active" data-sub="turtle">龜殼搖錢</button>
-      <button class="mp-sub-btn" data-sub="shengbei">拋擲聖杯</button>
+      <button class="mp-sub-btn active" data-sub="turtle" aria-label="龜殼搖錢" title="龜殼搖錢（X 切換）">
+        <img class="mp-sub-ico-shell" src="media/mingpan/prop-shell.png" alt="" draggable="false">
+      </button>
+      <button class="mp-sub-btn" data-sub="shengbei" aria-label="拋擲聖杯" title="拋擲聖杯（X 切換）">
+        <span class="mp-sub-ico-bei" aria-hidden="true">
+          <img class="bei-l" src="media/mingpan/prop-bei-red.png" alt="" draggable="false">
+          <img class="bei-r" src="media/mingpan/prop-bei-wood.png" alt="" draggable="false">
+        </span>
+      </button>
     </div>
 
     <!-- Transient Bottom Explain Bar (Hidden by Default -> Fade-in on Trigger -> Auto Blur & Fade-out after 3.4s) -->
