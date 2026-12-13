@@ -62,10 +62,50 @@ pub struct Assets {
     pub tarot_book: ffi::Texture2D,
 }
 
+fn screen_dims() -> (f32, f32) {
+    unsafe {
+        if cfg!(target_os = "macos") {
+            (ffi::GetRenderWidth().max(1) as f32, ffi::GetRenderHeight().max(1) as f32)
+        } else {
+            (ffi::GetScreenWidth().max(1) as f32, ffi::GetScreenHeight().max(1) as f32)
+        }
+    }
+}
+
 fn load_tex(root: &Path, rel: &str) -> ffi::Texture2D {
     let p = root.join(rel);
-    let c = CString::new(p.to_string_lossy().as_bytes()).unwrap();
-    let tex = unsafe { ffi::LoadTexture(c.as_ptr()) };
+    let is_jpg = p
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case("jpg") || e.eq_ignore_ascii_case("jpeg"));
+
+    let tex = if is_jpg {
+        if let Ok(bytes) = std::fs::read(&p) {
+            let mut dec = zune_jpeg::JpegDecoder::new(&bytes);
+            if let Ok(mut pixels) = dec.decode() {
+                if let Some(info) = dec.info() {
+                    let img = ffi::Image {
+                        data: pixels.as_mut_ptr() as *mut std::ffi::c_void,
+                        width: info.width as i32,
+                        height: info.height as i32,
+                        mipmaps: 1,
+                        format: ffi::PixelFormat::PIXELFORMAT_UNCOMPRESSED_R8G8B8 as i32,
+                    };
+                    unsafe { ffi::LoadTextureFromImage(img) }
+                } else {
+                    ffi::Texture2D { id: 0, width: 0, height: 0, mipmaps: 0, format: 0 }
+                }
+            } else {
+                ffi::Texture2D { id: 0, width: 0, height: 0, mipmaps: 0, format: 0 }
+            }
+        } else {
+            ffi::Texture2D { id: 0, width: 0, height: 0, mipmaps: 0, format: 0 }
+        }
+    } else {
+        let c = CString::new(p.to_string_lossy().as_bytes()).unwrap();
+        unsafe { ffi::LoadTexture(c.as_ptr()) }
+    };
+
     if tex.id != 0 {
         unsafe {
             ffi::SetTextureFilter(tex, ffi::TextureFilter::TEXTURE_FILTER_BILINEAR as i32);
@@ -463,8 +503,7 @@ fn draw_woodblock_circle(cx: f32, cy: f32, r: f32, base_w: f32, alpha: f32, seed
 }
 
 pub fn draw_app(app: &App, a: &Assets) {
-    let sw = unsafe { ffi::GetScreenWidth() } as f32;
-    let sh = unsafe { ffi::GetScreenHeight() } as f32;
+    let (sw, sh) = screen_dims();
     let scale = (sw / VW).min(sh / VH);
     let ox = (sw - VW * scale) * 0.5;
     let oy = (sh - VH * scale) * 0.5;
@@ -819,8 +858,9 @@ fn draw_blue_scroll(app: &App, a: &Assets) {
     let ink = app.scroll_ink_t;
     let h = VH * open;
     draw_tex_fit(a.bg_paper, 0.0, 0.0, VW, VH, col(255, 255, 255, 255));
+    let (sw, sh) = screen_dims();
     unsafe {
-        ffi::BeginScissorMode(0, 0, ffi::GetScreenWidth(), (ffi::GetScreenHeight() as f32 * open) as i32);
+        ffi::BeginScissorMode(0, 0, sw as i32, (sh * open) as i32);
     }
     draw_tex_fit(a.scroll_blue_plain, 0.0, 0.0, VW, VH, col(255, 255, 255, 255));
     draw_tex_fit(a.scroll_blue_art, 0.0, 0.0, VW, VH, col_a(255, 255, 255, ink));
@@ -1018,8 +1058,9 @@ fn draw_red_scroll(app: &App, a: &Assets) {
     let ink = app.scroll_ink_t;
     let h = VH * open;
     draw_tex_fit(a.bg_paper, 0.0, 0.0, VW, VH, col(255, 255, 255, 255));
+    let (sw, sh) = screen_dims();
     unsafe {
-        ffi::BeginScissorMode(0, 0, ffi::GetScreenWidth(), (ffi::GetScreenHeight() as f32 * open) as i32);
+        ffi::BeginScissorMode(0, 0, sw as i32, (sh * open) as i32);
     }
     draw_tex_fit(a.scroll_red_plain, 0.0, 0.0, VW, VH, col(255, 255, 255, 255));
     draw_tex_fit(a.scroll_red_art, 0.0, 0.0, VW, VH, col_a(255, 255, 255, ink));
@@ -1273,8 +1314,7 @@ fn draw_hub(app: &App, a: &Assets) {
 fn draw_bazi_wheel(app: &App, a: &Assets) {
     draw_tex_fit(a.hub_bg, 0.0, 0.0, VW, VH, col(255, 255, 255, 255));
     let u = app.bazi_unroll_t;
-    let sw = unsafe { ffi::GetScreenWidth() } as f32;
-    let sh = unsafe { ffi::GetScreenHeight() } as f32;
+    let (sw, sh) = screen_dims();
     if u < 0.999 {
         unsafe { ffi::BeginScissorMode(0, 0, (sw * u) as i32, sh as i32); }
     }
