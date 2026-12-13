@@ -180,6 +180,8 @@ def main() -> int:
 
     # Optimize giant 1800x2776 tarot atlas to 1200x1856 (exact 10x8 grid multiple -> 120x232 per card, ~8.8 MB VRAM)
     maybe_resize_with_sips(assets_dir / "images/tarot/luna-deck-atlas.jpg", 1200, 1856)
+    # Resize 1024x1024 splash app-icon.png to crisp 384x384 (~1.4 MiB saved!)
+    maybe_resize_with_sips(assets_dir / "images/app-icon.png", 384, 384)
 
     # Copy Huiwen-mincho TTF
     zh_dst = assets_dir / "fonts/huiwen-mincho.ttf"
