@@ -339,6 +339,10 @@ pub struct App {
     pub explain_msg: String,
     pub explain_timer: f32, // >0 visible, fades in last 0.85s
 
+    // Sparse random distant wind-chime / faint brass bell ambience across the entire app
+    ambient_sfx_timer: f32,
+    ambient_sfx_last: usize,
+
     // Simple deterministic PRNG seed
     rng: u64,
 }
@@ -479,6 +483,8 @@ impl App {
 
             explain_msg: String::new(),
             explain_timer: 0.0,
+            ambient_sfx_timer: 3.6,
+            ambient_sfx_last: 99,
             rng,
         };
         app.reshuffle_tarot();
@@ -1202,6 +1208,20 @@ impl App {
         let dt = dt.min(0.05).max(0.001);
         let step60 = dt * 60.0;
         self.time += dt;
+
+        // Occasional sparse distant wind-chime / faint brass bell ambience (every ~9–21s, subtle volume)
+        self.ambient_sfx_timer -= dt;
+        if self.ambient_sfx_timer <= 0.0 {
+            let mut variant = (self.rand_u32() as usize) % 4;
+            if variant == self.ambient_sfx_last {
+                variant = (variant + 1) % 4;
+            }
+            self.ambient_sfx_last = variant;
+            let pitch = 0.90 + self.rand_f32() * 0.22;
+            let volume = 0.14 + self.rand_f32() * 0.10;
+            sfx.play_ambient(variant, pitch, volume);
+            self.ambient_sfx_timer = 9.0 + self.rand_f32() * 12.0;
+        }
 
         // Track live pressed states & pure-fade linger for element-style bottom-right button HUD
         self.hud_a_down = ctrl.down(Button::A);
