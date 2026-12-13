@@ -733,20 +733,6 @@ body {
   color: #211a14;
   min-height: 24px;
 }
-.sd-dwell-bar {
-  margin-top: 10px;
-  width: 108px;
-  height: 2px;
-  background: rgba(20, 16, 12, 0.16);
-  overflow: hidden;
-}
-.sd-dwell-fill {
-  width: 100%;
-  height: 100%;
-  background: #171310;
-  transform-origin: left center;
-  transform: scaleX(0);
-}
 .mp-bazi-chart {
   position: absolute;
   inset: 0;

@@ -418,7 +418,6 @@
     const sdHeadEl       = document.getElementById('sdHead');
     const sdTrackEl      = document.getElementById('sdTrack');
     const sdLunarPreview = document.getElementById('sdLunarPreview');
-    const sdDwellFill    = document.getElementById('sdDwellFill');
     const baziPaperChart = document.getElementById('mpBaziChart');
     const liveBaziSheet  = document.getElementById('mpBaziSheet');
     const liveLiuyaoRes  = document.getElementById('mpLiuyaoResult');
@@ -635,10 +634,6 @@
         solarDrum.lastPreviewIdx = solarDrum.idx;
         updateSolarDrumLunarPreview();
       }
-      if (sdDwellFill) {
-        const ratio = Math.max(0, Math.min(1, solarDrum.idleMs / 600));
-        sdDwellFill.style.transform = `scaleX(${ratio.toFixed(3)})`;
-      }
     }
 
     function openSolarDrum(col, initialDir) {
@@ -680,7 +675,6 @@
         solarDrumEl.classList.remove('open');
         solarDrumEl.setAttribute('aria-hidden', 'true');
       }
-      if (sdDwellFill) sdDwellFill.style.transform = 'scaleX(0)';
       baziWheelDirty = true;
     }
 
@@ -1216,14 +1210,6 @@
             c.seed + 7
           );
         }
-        // Subtle carved ink chevrons above & below active editing box (pure visual affordance, ZERO text!)
-        if (isEditingThis) {
-          const ax = c.x, ayTop = c.y - 44, ayBot = c.y + 44;
-          drawWoodblockLine(wsCtx, ax - 7, ayTop + 4, ax, ayTop - 2, 1.8, INK_RGB, 0.88, c.seed + 41);
-          drawWoodblockLine(wsCtx, ax, ayTop - 2, ax + 7, ayTop + 4, 1.8, INK_RGB, 0.88, c.seed + 42);
-          drawWoodblockLine(wsCtx, ax - 7, ayBot - 4, ax, ayBot + 2, 1.8, INK_RGB, 0.88, c.seed + 43);
-          drawWoodblockLine(wsCtx, ax, ayBot + 2, ax + 7, ayBot - 4, 1.8, INK_RGB, 0.88, c.seed + 44);
-        }
       });
 
       // Center seal circle with mottled ink wash + woodblock ring + long-press A ink-press charge
@@ -1569,7 +1555,7 @@
           } else {
             solarDrum.stepCooldown = 0;
             solarDrum.idleMs += dt * 1000;
-            if (solarDrum.idleMs >= 600) {
+            if (solarDrum.idleMs >= 1500) {
               closeSolarDrum(true);
             }
           }
