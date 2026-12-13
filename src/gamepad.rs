@@ -93,19 +93,21 @@ impl Held {
     }
 }
 
-const EDGE_BUTTONS: [(Button, &str); 6] = [
+const EDGE_BUTTONS: [(Button, &str); 8] = [
     (Button::East, "A"),
     (Button::South, "B"),
     (Button::North, "X"),
     (Button::West, "Y"),
     (Button::LeftTrigger, "L1"),
     (Button::RightTrigger, "R1"),
+    (Button::DPadUp, "Up"),
+    (Button::DPadDown, "Down"),
 ];
 
 pub struct Input {
     pads: Gilrs,
     held: Held,
-    prev_edges: [bool; 6],
+    prev_edges: [bool; 8],
     prev_lx: f32,
     prev_ly: f32,
     axis_active: bool,
@@ -117,7 +119,7 @@ impl Input {
         Some(Self {
             pads: Gilrs::new().ok()?,
             held: Held::default(),
-            prev_edges: [false; 6],
+            prev_edges: [false; 8],
             prev_lx: 0.0,
             prev_ly: 0.0,
             axis_active: false,
@@ -134,7 +136,7 @@ impl Input {
         self.last_poll = Some(now);
 
         let mut action = None;
-        let mut cur_edges = [false; 6];
+        let mut cur_edges = [false; 8];
         let mut lx = 0.0f32;
         let mut ly = 0.0f32;
         let mut rx = 0.0f32;

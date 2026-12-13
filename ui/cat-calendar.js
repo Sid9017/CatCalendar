@@ -1514,8 +1514,20 @@ document.addEventListener('keydown', e => {
   const k = e.key.toLowerCase();
   if (e.key === 'ArrowRight' || k === 'd') { e.preventDefault(); press('right'); }
   else if (e.key === 'ArrowLeft')          { e.preventDefault(); press('left'); }
-  else if (e.key === 'ArrowDown' || k === 's') { e.preventDefault(); press('down'); }
-  else if (e.key === 'ArrowUp' || k === 'w')   { e.preventDefault(); press('up'); }
+  else if (e.key === 'ArrowDown' || k === 's') {
+    e.preventDefault();
+    if (!e.repeat) {
+      window.onGamepadButton({ name: 'Down', pressed: true });
+      press('down');
+    }
+  }
+  else if (e.key === 'ArrowUp' || k === 'w') {
+    e.preventDefault();
+    if (!e.repeat) {
+      window.onGamepadButton({ name: 'Up', pressed: true });
+      press('up');
+    }
+  }
   else if (k === 'z') { e.preventDefault(); press('l2'); }
   else if (k === 'c') { e.preventDefault(); press('r2'); }
   else if (k === 'q' || k === '[') { e.preventDefault(); press('l1'); }
@@ -1538,6 +1550,10 @@ document.addEventListener('keyup', e => {
   const k = e.key.toLowerCase();
   if (e.key === 'Enter' || k === 'a' || e.key === ' ') {
     window.onGamepadButton({ name: 'A', pressed: false });
+  } else if (e.key === 'ArrowUp' || k === 'w') {
+    window.onGamepadButton({ name: 'Up', pressed: false });
+  } else if (e.key === 'ArrowDown' || k === 's') {
+    window.onGamepadButton({ name: 'Down', pressed: false });
   }
 });
 

@@ -634,12 +634,118 @@ body {
   width: 640px;
   height: 480px;
   z-index: 2;
-  transition: opacity .45s ease, filter .45s ease;
+  transition: opacity .38s cubic-bezier(.22, .68, .28, 1),
+              filter .38s cubic-bezier(.22, .68, .28, 1),
+              transform .38s cubic-bezier(.22, .68, .28, 1);
+  will-change: opacity, filter, transform;
+}
+.mp-bazi-wheel-canvas.drum-blur {
+  opacity: 0.28;
+  filter: blur(6px);
+  transform: scale(0.985);
 }
 .mp-bazi-wheel-canvas.dissolved {
   opacity: 0;
   filter: blur(4px);
   pointer-events: none;
+}
+
+/* Floating Solar Picker Roller Drum (Pure Xuan-Paper Ink Aesthetic, ZERO Key Hints) */
+.mp-solar-drum {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  opacity: 0;
+  filter: blur(5px);
+  transform: scale(0.96);
+  transition: opacity .34s cubic-bezier(.22, .68, .28, 1),
+              filter .34s cubic-bezier(.22, .68, .28, 1),
+              transform .34s cubic-bezier(.22, .68, .28, 1);
+  font-family: 'MiaoliBrush', 'MiaoliFallback', "Songti TC", serif;
+  color: #120f0c;
+}
+.mp-solar-drum.open {
+  opacity: 1;
+  filter: blur(0px);
+  transform: scale(1);
+  pointer-events: auto;
+}
+.sd-head {
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: 6px;
+  padding-left: 6px;
+  color: #1e1812;
+  margin-bottom: 10px;
+}
+.sd-viewport {
+  position: relative;
+  width: 300px;
+  height: 224px;
+  overflow: hidden;
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0%, #000 22%, #000 78%, transparent 100%);
+  mask-image: linear-gradient(to bottom, transparent 0%, #000 22%, #000 78%, transparent 100%);
+}
+.sd-band {
+  position: absolute;
+  left: 26px;
+  right: 26px;
+  top: 50%;
+  height: 52px;
+  transform: translateY(-50%);
+  border-top: 1.8px solid rgba(20, 16, 12, 0.78);
+  border-bottom: 1.8px solid rgba(20, 16, 12, 0.78);
+  background: rgba(20, 16, 12, 0.055);
+  pointer-events: none;
+}
+.sd-track {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.sd-item {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  height: 46px;
+  margin-top: -23px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 30px;
+  font-weight: 800;
+  letter-spacing: 2.5px;
+  color: #110e0b;
+  white-space: nowrap;
+  will-change: transform, opacity;
+}
+.sd-lunar-preview {
+  margin-top: 14px;
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: 1.8px;
+  color: #211a14;
+  min-height: 24px;
+}
+.sd-dwell-bar {
+  margin-top: 10px;
+  width: 108px;
+  height: 2px;
+  background: rgba(20, 16, 12, 0.16);
+  overflow: hidden;
+}
+.sd-dwell-fill {
+  width: 100%;
+  height: 100%;
+  background: #171310;
+  transform-origin: left center;
+  transform: scaleX(0);
 }
 .mp-bazi-chart {
   position: absolute;

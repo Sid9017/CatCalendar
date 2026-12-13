@@ -222,9 +222,19 @@
       </button>
     </div>
 
-    <!-- Phase 2: Bazi Unrolled Aged Yellowed Xuan Paper (Birth Wheel -> 3-Fold Accordion Pure-Black-Ink Chart) -->
+    <!-- Phase 2: Bazi Unrolled Aged Yellowed Xuan Paper (Birth Wheel + Solar Drum -> 3-Fold Accordion Pure-Black-Ink Chart) -->
     <div class="mp-bazi-layer" id="mpBaziLayer">
       <canvas class="mp-bazi-wheel-canvas" id="mpBaziWheelCanvas" width="640" height="480"></canvas>
+      <!-- Floating Solar Roller Drum (Fades in on Long Stick Push while Background Wheel Fades & Blurs) -->
+      <div class="mp-solar-drum" id="mpSolarDrum" aria-hidden="true">
+        <div class="sd-head" id="sdHead">公 曆 年 份</div>
+        <div class="sd-viewport" id="sdViewport">
+          <div class="sd-band" aria-hidden="true"></div>
+          <div class="sd-track" id="sdTrack"></div>
+        </div>
+        <div class="sd-lunar-preview" id="sdLunarPreview"></div>
+        <div class="sd-dwell-bar"><div class="sd-dwell-fill" id="sdDwellFill"></div></div>
+      </div>
       <div class="mp-bazi-chart" id="mpBaziChart">
         <div class="xuan-bazi-sheet" id="mpBaziSheet"></div>
       </div>

@@ -48,7 +48,14 @@
     '廿一','廿二','廿三','廿四','廿五','廿六','廿七','廿八','廿九','三十'
   ];
   const HOURS_TC = ['早子時','丑時','寅時','卯時','辰時','巳時','午時','未時','申時','酉時','戌時','亥時'];
+  const HOURS_SHORT = ['子時','丑時','寅時','卯時','辰時','巳時','午時','未時','申時','酉時','戌時','亥時'];
   const HOUR_24  = [0, 2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 22];
+  function shichenFromHour24(h) {
+    return Math.floor((((h % 24) + 24) % 24 + 1) % 24 / 2);
+  }
+  function daysInSolarMonth(y, m) {
+    return new Date(y, m, 0).getDate();
+  }
   const CN_BIG   = ['零','壹','貳','參','肆','伍','陸','柒','捌','玖','拾'];
   const FOLD_NAMES = ['壹・四柱本命', '貳・大運流年', '參・十二宮盤'];
 
@@ -126,11 +133,16 @@
       if (global.Lunar && typeof global.Lunar.fromYmdHms === 'function') {
         let lunar = null;
         let tryDay = state.day;
+        let tryMonth = state.isLeapMonth ? -state.month : state.month;
         while (tryDay >= 1 && !lunar) {
           try {
-            lunar = global.Lunar.fromYmdHms(state.year, state.month, tryDay, HOUR_24[state.hour] || 0, 30, 0);
+            lunar = global.Lunar.fromYmdHms(state.year, tryMonth, tryDay, HOUR_24[state.hour] || 0, 30, 0);
           } catch (_) {
-            tryDay--;
+            if (tryMonth < 0) {
+              tryMonth = Math.abs(tryMonth);
+            } else {
+              tryDay--;
+            }
           }
         }
         if (lunar) {
@@ -151,7 +163,8 @@
             toTC(ec.getYearNaYin()),
           ];
 
-          lunarLine = `農曆${STEMS[yS]}${BRANCHES[yB]}年${MONTHS_TC[state.month - 1]}${DAYS_TC[tryDay - 1]}${HOURS_TC[state.hour]}`;
+          const leapPrefix = lunar.getMonth() < 0 ? '閏' : '';
+          lunarLine = `農曆${STEMS[yS]}${BRANCHES[yB]}年${leapPrefix}${MONTHS_TC[Math.abs(lunar.getMonth()) - 1]}${DAYS_TC[tryDay - 1]}${HOURS_TC[state.hour]}`;
           const sMonth = solar.getMonth();
           const sDay = Math.min(30, solar.getDay());
           solarLine = `陽曆${STEMS[yS]}${BRANCHES[yB]}歲${SOLAR_MONTHS_TC[(sMonth - 1 + 12) % 12]}${DAYS_TC[sDay - 1]}${HOURS_TC[state.hour]}`;
@@ -401,6 +414,11 @@
     const hubShellBtn    = document.getElementById('mpHubShellBtn');
     const baziPaperLayer = document.getElementById('mpBaziLayer');
     const baziWheelCanvas= document.getElementById('mpBaziWheelCanvas');
+    const solarDrumEl    = document.getElementById('mpSolarDrum');
+    const sdHeadEl       = document.getElementById('sdHead');
+    const sdTrackEl      = document.getElementById('sdTrack');
+    const sdLunarPreview = document.getElementById('sdLunarPreview');
+    const sdDwellFill    = document.getElementById('sdDwellFill');
     const baziPaperChart = document.getElementById('mpBaziChart');
     const liveBaziSheet  = document.getElementById('mpBaziSheet');
     const liveLiuyaoRes  = document.getElementById('mpLiuyaoResult');
@@ -448,8 +466,235 @@
     let canvasCleared = true;
     let lastT = performance.now();
 
-    const bazi = { year: 1997, month: 5, day: 27, hour: 0, gender: '乾造', col: 0, fold: 0, spread: 0, chartIdx: 0 };
-    let baziScrollCooldown = 0;
+    const bazi = {
+      year: 1997, month: 5, isLeapMonth: false, day: 27, hour: 0,
+      sYear: 1997, sMonth: 7, sDay: 1, sHour: 0,
+      gender: '乾造', col: 0, editing: false, fold: 0, spread: 0, chartIdx: 0
+    };
+    let baziEnteredAt = 0;
+    let baziAHold = false;
+    let baziAHoldTime = 0;
+    let baziAConsumed = false;
+    let baziCastCharge = 0;
+    let dpadHoldDir = 0; // -1 up, +1 down, 0 neutral
+    let editPushDir = 0;
+    let editHoldTime = 0;
+    let lastEditStepAt = 0;
+
+    // ── Solar Roller Drum State (600ms dwell auto-exit & Solar->Lunar conversion) ──
+    const SOLAR_DRUM_TITLES = ['公 曆 年 份', '公 曆 月 份', '公 曆 日 期', '公 曆 時 辰'];
+    const solarDrum = {
+      open: false,
+      col: 0,
+      values: [],
+      labels: [],
+      idx: 0,
+      displayPos: 0,
+      idleMs: 0,
+      stepCooldown: 0,
+      lastPreviewIdx: -1,
+      slotEls: []
+    };
+    if (sdTrackEl) {
+      sdTrackEl.innerHTML = '';
+      for (let i = -3; i <= 3; i++) {
+        const el = document.createElement('div');
+        el.className = 'sd-item';
+        sdTrackEl.appendChild(el);
+        solarDrum.slotEls.push({ offset: i, el });
+      }
+    }
+
+    function syncSolarFromLunar() {
+      try {
+        if (global.Lunar && typeof global.Lunar.fromYmdHms === 'function') {
+          let tryDay = bazi.day;
+          let tryMonth = bazi.isLeapMonth ? -bazi.month : bazi.month;
+          let lunar = null;
+          while (tryDay >= 1 && !lunar) {
+            try {
+              lunar = global.Lunar.fromYmdHms(bazi.year, tryMonth, tryDay, HOUR_24[bazi.hour] || 0, 30, 0);
+            } catch (_) {
+              if (tryMonth < 0) tryMonth = Math.abs(tryMonth);
+              else tryDay--;
+            }
+          }
+          if (lunar) {
+            const s = lunar.getSolar();
+            bazi.sYear = s.getYear();
+            bazi.sMonth = s.getMonth();
+            bazi.sDay = s.getDay();
+            bazi.sHour = HOUR_24[bazi.hour] || 0;
+            return;
+          }
+        }
+      } catch (_) {}
+      bazi.sYear = bazi.year;
+      bazi.sMonth = bazi.month;
+      bazi.sDay = Math.min(bazi.day, daysInSolarMonth(bazi.year, bazi.month));
+      bazi.sHour = HOUR_24[bazi.hour] || 0;
+    }
+
+    function applySolarToLunar(sy, sm, sd, sh) {
+      const clampedDay = Math.max(1, Math.min(daysInSolarMonth(sy, sm), sd));
+      bazi.sYear = sy;
+      bazi.sMonth = sm;
+      bazi.sDay = clampedDay;
+      bazi.sHour = ((sh % 24) + 24) % 24;
+      bazi.hour = shichenFromHour24(bazi.sHour);
+      try {
+        if (global.Solar && typeof global.Solar.fromYmdHms === 'function') {
+          const solar = global.Solar.fromYmdHms(bazi.sYear, bazi.sMonth, bazi.sDay, bazi.sHour, 30, 0);
+          const lunar = solar.getLunar();
+          const lm = lunar.getMonth();
+          bazi.year = lunar.getYear();
+          bazi.month = Math.abs(lm);
+          bazi.isLeapMonth = lm < 0;
+          bazi.day = lunar.getDay();
+          return;
+        }
+      } catch (_) {}
+      bazi.year = bazi.sYear;
+      bazi.month = bazi.sMonth;
+      bazi.isLeapMonth = false;
+      bazi.day = Math.min(30, bazi.sDay);
+    }
+
+    function buildSolarDrumItems(col) {
+      const values = [], labels = [];
+      let curVal = 0;
+      if (col === 0) {
+        for (let y = 1930; y <= 2030; y++) { values.push(y); labels.push(`${y} 年`); }
+        curVal = Math.max(1930, Math.min(2030, bazi.sYear));
+      } else if (col === 1) {
+        for (let m = 1; m <= 12; m++) { values.push(m); labels.push(`${String(m).padStart(2, '0')} 月`); }
+        curVal = Math.max(1, Math.min(12, bazi.sMonth));
+      } else if (col === 2) {
+        const maxD = daysInSolarMonth(bazi.sYear, bazi.sMonth);
+        for (let d = 1; d <= maxD; d++) { values.push(d); labels.push(`${String(d).padStart(2, '0')} 日`); }
+        curVal = Math.max(1, Math.min(maxD, bazi.sDay));
+      } else {
+        for (let h = 0; h < 24; h++) {
+          values.push(h);
+          labels.push(`${String(h).padStart(2, '0')} 時 · ${HOURS_SHORT[shichenFromHour24(h)]}`);
+        }
+        curVal = Math.max(0, Math.min(23, bazi.sHour));
+      }
+      const idx = Math.max(0, values.indexOf(curVal));
+      return { values, labels, idx };
+    }
+
+    function getSolarCandidateFromDrum() {
+      const val = solarDrum.values[solarDrum.idx];
+      let sy = bazi.sYear, sm = bazi.sMonth, sd = bazi.sDay, sh = bazi.sHour;
+      if (solarDrum.col === 0) sy = val;
+      else if (solarDrum.col === 1) sm = val;
+      else if (solarDrum.col === 2) sd = val;
+      else sh = val;
+      sd = Math.max(1, Math.min(daysInSolarMonth(sy, sm), sd));
+      return { sy, sm, sd, sh };
+    }
+
+    function updateSolarDrumLunarPreview() {
+      if (!sdLunarPreview || !solarDrum.values.length) return;
+      const { sy, sm, sd, sh } = getSolarCandidateFromDrum();
+      const shIdx = shichenFromHour24(sh);
+      try {
+        if (global.Solar && typeof global.Solar.fromYmdHms === 'function') {
+          const lunar = global.Solar.fromYmdHms(sy, sm, sd, sh, 30, 0).getLunar();
+          const ec = lunar.getEightChar();
+          const lm = lunar.getMonth();
+          const leap = lm < 0 ? '閏' : '';
+          sdLunarPreview.textContent = `農曆 ${ec.getYearGan()}${ec.getYearZhi()}年 ${leap}${MONTHS_TC[Math.abs(lm) - 1]}${DAYS_TC[lunar.getDay() - 1]} ${HOURS_TC[shIdx]}`;
+          return;
+        }
+      } catch (_) {}
+      sdLunarPreview.textContent = `公曆 ${sy}年${sm}月${sd}日 ${HOURS_TC[shIdx]}`;
+    }
+
+    function renderSolarDrumVisuals() {
+      if (!solarDrum.open || !solarDrum.slotEls.length) return;
+      const baseIdx = Math.round(solarDrum.displayPos);
+      const len = solarDrum.values.length;
+      for (const slot of solarDrum.slotEls) {
+        const i = baseIdx + slot.offset;
+        if (i < 0 || i >= len) {
+          slot.el.style.opacity = '0';
+          slot.el.textContent = '';
+          continue;
+        }
+        const d = i - solarDrum.displayPos;
+        const absD = Math.abs(d);
+        const sc = Math.max(0.56, 1 - Math.min(1, absD) * 0.16 - Math.max(0, absD - 1) * 0.12);
+        const op = Math.max(0, 1 - absD * 0.34);
+        slot.el.textContent = solarDrum.labels[i];
+        slot.el.style.opacity = op.toFixed(3);
+        slot.el.style.transform = `translateY(${(d * 44).toFixed(2)}px) scale(${sc.toFixed(3)})`;
+      }
+      if (solarDrum.lastPreviewIdx !== solarDrum.idx) {
+        solarDrum.lastPreviewIdx = solarDrum.idx;
+        updateSolarDrumLunarPreview();
+      }
+      if (sdDwellFill) {
+        const ratio = Math.max(0, Math.min(1, solarDrum.idleMs / 600));
+        sdDwellFill.style.transform = `scaleX(${ratio.toFixed(3)})`;
+      }
+    }
+
+    function openSolarDrum(col, initialDir) {
+      if (solarDrum.open) return;
+      syncSolarFromLunar();
+      const built = buildSolarDrumItems(col);
+      solarDrum.open = true;
+      solarDrum.col = col;
+      solarDrum.values = built.values;
+      solarDrum.labels = built.labels;
+      solarDrum.idx = built.idx;
+      solarDrum.displayPos = built.idx;
+      solarDrum.idleMs = 0;
+      solarDrum.stepCooldown = initialDir ? 0.08 : 0;
+      solarDrum.lastPreviewIdx = -1;
+      if (sdHeadEl) sdHeadEl.textContent = SOLAR_DRUM_TITLES[col] || '公 曆 選 擇';
+      baziWheelCanvas.classList.add('drum-blur');
+      if (solarDrumEl) {
+        solarDrumEl.classList.add('open');
+        solarDrumEl.setAttribute('aria-hidden', 'false');
+      }
+      renderSolarDrumVisuals();
+      sfx('tick');
+    }
+
+    function closeSolarDrum(commit) {
+      if (!solarDrum.open) return;
+      if (commit && solarDrum.values.length) {
+        const { sy, sm, sd, sh } = getSolarCandidateFromDrum();
+        applySolarToLunar(sy, sm, sd, sh);
+        sfx('tick');
+      }
+      solarDrum.open = false;
+      solarDrum.idleMs = 0;
+      solarDrum.stepCooldown = 0;
+      editHoldTime = 0;
+      baziWheelCanvas.classList.remove('drum-blur');
+      if (solarDrumEl) {
+        solarDrumEl.classList.remove('open');
+        solarDrumEl.setAttribute('aria-hidden', 'true');
+      }
+      if (sdDwellFill) sdDwellFill.style.transform = 'scaleX(0)';
+      baziWheelDirty = true;
+    }
+
+    function stepSolarDrum(delta) {
+      if (!solarDrum.open || !solarDrum.values.length) return;
+      const next = Math.max(0, Math.min(solarDrum.values.length - 1, solarDrum.idx + delta));
+      solarDrum.idleMs = 0;
+      if (next !== solarDrum.idx) {
+        solarDrum.idx = next;
+        sfx('tick');
+      }
+    }
+
+    syncSolarFromLunar();
 
     if (document.fonts && document.fonts.ready) {
       document.fonts.ready.then(() => { baziWheelDirty = true; });
@@ -560,7 +805,7 @@
             </div>
             <div class="xb-f1-foot xb-wave xb-w3">
               <div class="xb-wuxing-bar">${wuxingSpaced}</div>
-              <div class="xb-natal-summary">日元${STEMS[data.pillars[1].s]}${STEM_EL[data.pillars[1].s]} · ${data.pillars[1].rel} · Ｌ１／Ｒ１翻折</div>
+              <div class="xb-natal-summary">日元${STEMS[data.pillars[1].s]}${STEM_EL[data.pillars[1].s]} · ${data.pillars[1].rel}</div>
             </div>
           </div>`;
       } else if (fold === 1) {
@@ -680,13 +925,12 @@
       }
     }
 
-    function switchBaziFold(nextFold, announce) {
+    function switchBaziFold(nextFold) {
       bazi.fold = ((nextFold % 3) + 3) % 3;
       bazi.chartIdx = 0;
       sfx('tick');
       renderLiveBaziFold(true);
       selectBaziChartNode(0, false);
-      if (announce) showTransientExplain(`翻至「${FOLD_NAMES[bazi.fold]}」（L1 / R1 翻折 · 方向鍵逐格批讀）。`);
     }
 
     function selectBaziChartNode(idx, announce) {
@@ -702,24 +946,38 @@
     }
 
     function openBaziWheelPhase() {
+      closeSolarDrum(false);
       baziPhase = 'wheel';
+      bazi.editing = false;
+      baziAHold = false;
+      baziAHoldTime = 0;
+      baziAConsumed = false;
+      baziCastCharge = 0;
+      dpadHoldDir = 0;
+      editPushDir = 0;
+      editHoldTime = 0;
+      baziEnteredAt = performance.now();
       baziWheelDirty = true;
-      baziWheelCanvas.classList.remove('dissolved');
+      hideExplainImmediate();
+      baziWheelCanvas.classList.remove('dissolved', 'drum-blur');
       baziPaperChart.classList.remove('active', 'ink-on');
     }
 
     function triggerBaziChartOnPaper() {
+      closeSolarDrum(false);
       sfx('seal');
       baziPhase = 'chart';
+      bazi.editing = false;
+      baziAHold = false;
+      baziCastCharge = 0;
       bazi.fold = 0;
       bazi.spread = 0;
       bazi.chartIdx = 0;
-      const data = computeBaziData(bazi);
+      hideExplainImmediate();
       baziWheelCanvas.classList.add('dissolved');
       baziPaperChart.classList.add('active');
       renderLiveBaziFold(true);
       selectBaziChartNode(0, false);
-      showTransientExplain(`泛黃宣紙三折命盤已成：${data.natalYearGZ}年 · ${data.gender}（L1 / R1 翻折）。`);
     }
 
     // ── Deterministic Vintage Letterpress / Woodblock Mottled Ink Stroke Engine ──
@@ -926,37 +1184,64 @@
         );
       }
 
-      // 4 Corner selectable woodblock boxes (active box gets mottled ink wash + heavy carved frame)
+      // 4 Corner selectable woodblock boxes (focused vs active editing state — ZERO key-hint text!)
+      const monthLabel = (bazi.isLeapMonth ? '閏' : '') + MONTHS_TC[bazi.month - 1];
       const cols = [
         { label: '生年干支', val: data.natalYearGZ + '年', x: 94,  y: 174, seed: 201 },
-        { label: '農曆月份', val: MONTHS_TC[bazi.month - 1], x: 94,  y: 270, seed: 211 },
-        { label: '農曆日期', val: DAYS_TC[bazi.day - 1], x: 546, y: 174, seed: 223 },
-        { label: '出生時辰', val: HOURS_TC[bazi.hour], x: 546, y: 270, seed: 233 },
+        { label: '農曆月份', val: monthLabel,              x: 94,  y: 270, seed: 211 },
+        { label: '農曆日期', val: DAYS_TC[bazi.day - 1],   x: 546, y: 174, seed: 223 },
+        { label: '出生時辰', val: HOURS_TC[bazi.hour],     x: 546, y: 270, seed: 233 },
       ];
       cols.forEach((c, idx) => {
         const act = bazi.col === idx;
+        const isEditingThis = act && bazi.editing;
+        const dimOthers = bazi.editing && !act;
         if (act) {
-          wsCtx.fillStyle = 'rgba(20, 17, 14, 0.095)';
+          wsCtx.fillStyle = isEditingThis ? 'rgba(20, 17, 14, 0.145)' : 'rgba(20, 17, 14, 0.085)';
           wsCtx.fillRect(c.x - 60, c.y - 34, 120, 68);
         }
         drawWoodblockRect(
           wsCtx, c.x - 60, c.y - 34, 120, 68,
-          act ? 2.4 : 1.2,
+          isEditingThis ? 2.8 : (act ? 2.2 : 1.15),
           INK_RGB,
-          act ? 0.92 : 0.48,
+          isEditingThis ? 0.96 : (act ? 0.88 : (dimOthers ? 0.28 : 0.48)),
           c.seed
         );
         if (act) {
-          drawWoodblockRect(wsCtx, c.x - 57, c.y - 31, 114, 62, 0.75, INK_RGB, 0.34, c.seed + 7);
+          drawWoodblockRect(
+            wsCtx, c.x - 56.5, c.y - 30.5, 113, 61,
+            isEditingThis ? 1.15 : 0.75,
+            INK_RGB,
+            isEditingThis ? 0.62 : 0.34,
+            c.seed + 7
+          );
+        }
+        // Subtle carved ink chevrons above & below active editing box (pure visual affordance, ZERO text!)
+        if (isEditingThis) {
+          const ax = c.x, ayTop = c.y - 44, ayBot = c.y + 44;
+          drawWoodblockLine(wsCtx, ax - 7, ayTop + 4, ax, ayTop - 2, 1.8, INK_RGB, 0.88, c.seed + 41);
+          drawWoodblockLine(wsCtx, ax, ayTop - 2, ax + 7, ayTop + 4, 1.8, INK_RGB, 0.88, c.seed + 42);
+          drawWoodblockLine(wsCtx, ax - 7, ayBot - 4, ax, ayBot + 2, 1.8, INK_RGB, 0.88, c.seed + 43);
+          drawWoodblockLine(wsCtx, ax, ayBot + 2, ax + 7, ayBot - 4, 1.8, INK_RGB, 0.88, c.seed + 44);
         }
       });
 
-      // Center seal circle with mottled ink wash + woodblock ring
+      // Center seal circle with mottled ink wash + woodblock ring + long-press A ink-press charge
       wsCtx.beginPath();
       wsCtx.arc(cx, cy, 38, 0, Math.PI * 2);
-      wsCtx.fillStyle = 'rgba(20, 17, 14, 0.09)';
+      wsCtx.fillStyle = `rgba(20, 17, 14, ${(0.09 + baziCastCharge * 0.16).toFixed(3)})`;
       wsCtx.fill();
-      drawWoodblockCircle(wsCtx, cx, cy, 38, 2.0, INK_RGB, 0.88, 307);
+      drawWoodblockCircle(wsCtx, cx, cy, 38, 2.0 + baziCastCharge * 1.1, INK_RGB, 0.88 + baziCastCharge * 0.12, 307);
+      if (baziCastCharge > 0.02) {
+        // Organic expanding ink-press halo ring while holding A to cast (pure visual, zero text)
+        const chargeR = 38 + baziCastCharge * 12;
+        wsCtx.beginPath();
+        wsCtx.arc(cx, cy, 38, -Math.PI / 2, -Math.PI / 2 + baziCastCharge * Math.PI * 2);
+        wsCtx.strokeStyle = 'rgba(18, 14, 10, 0.92)';
+        wsCtx.lineWidth = 3.2;
+        wsCtx.stroke();
+        drawWoodblockCircle(wsCtx, cx, cy, chargeR, 1.3, INK_RGB, 0.55 * (1 - baziCastCharge * 0.4), 319);
+      }
 
       // Punch authentic Xuan-paper grain & dry-press pores out of all rings/borders/boxes
       wsCtx.globalCompositeOperation = 'destination-out';
@@ -985,32 +1270,38 @@
         bwCtx.fillText(BRANCHES[i], cx + Math.cos(a) * 143, cy + Math.sin(a) * 143);
       }
 
-      cols.forEach(c => {
+      cols.forEach((c, idx) => {
+        const dim = bazi.editing && bazi.col !== idx;
+        bwCtx.save();
+        if (dim) bwCtx.globalAlpha = 0.45;
         bwCtx.fillStyle = '#2b241d';
         bwCtx.font = '700 14px "MiaoliBrush", "MiaoliFallback", "Songti TC", serif';
         bwCtx.fillText(c.label, c.x, c.y - 13);
         bwCtx.fillStyle = '#110e0b';
         bwCtx.font = '800 20px "MiaoliBrush", "MiaoliFallback", "Songti TC", serif';
         bwCtx.fillText(c.val, c.x, c.y + 14);
+        bwCtx.restore();
       });
 
       bwCtx.fillStyle = '#110e0b';
-      bwCtx.font = '800 15.5px "MiaoliBrush", "MiaoliFallback", "Songti TC", serif';
-      bwCtx.fillText('按Ａ落印', cx, cy - 9);
-      bwCtx.font = '700 13.5px "MiaoliBrush", "MiaoliFallback", "Songti TC", serif';
-      bwCtx.fillText('起三折盤', cx, cy + 11);
+      bwCtx.font = '800 17px "MiaoliBrush", "MiaoliFallback", "Songti TC", serif';
+      bwCtx.fillText('落 印', cx, cy - 10);
+      bwCtx.font = '700 15px "MiaoliBrush", "MiaoliFallback", "Songti TC", serif';
+      bwCtx.fillText('起 盤', cx, cy + 12);
 
       bwCtx.fillStyle = '#15120f';
       bwCtx.font = '700 15.5px "MiaoliBrush", "MiaoliFallback", "Songti TC", serif';
       const pLine = data.pillars.slice().reverse().map(p => `${p.key}${STEMS[p.s]}${BRANCHES[p.b]}`).join(' · ');
-      bwCtx.fillText(`${pLine}（${bazi.gender} · Ｘ切換）`, cx, 412);
+      bwCtx.fillText(`${pLine} · ${bazi.gender}`, cx, 412);
     }
 
     function adjustBazi(delta) {
-      if (bazi.col === 0) bazi.year = Math.max(1950, Math.min(2030, bazi.year + delta));
+      bazi.isLeapMonth = false;
+      if (bazi.col === 0) bazi.year = Math.max(1930, Math.min(2030, bazi.year + delta));
       else if (bazi.col === 1) bazi.month = ((bazi.month - 1 + delta + 12) % 12) + 1;
       else if (bazi.col === 2) bazi.day = ((bazi.day - 1 + delta + 30) % 30) + 1;
       else bazi.hour = (bazi.hour + delta + 12) % 12;
+      syncSolarFromLunar();
       baziWheelDirty = true;
       sfx('tick');
     }
@@ -1196,13 +1487,14 @@
       liveLiuyaoRes.style.display = (mode === 'liuyao' && ((liuyaoSub === 'turtle' && turtle.done) || (liuyaoSub === 'shengbei' && bei.result))) ? 'block' : 'none';
 
       if (mode === 'hub') {
+        closeSolarDrum(false);
         stageBgImg.src = 'media/mingpan/scene-divination-hub.jpg';
-        if (announce) showTransientExplain('左推選「紙筆」算八字，右推選「龜殼」搖六爻／聖杯，按 B 回首頁。');
+        hideExplainImmediate();
       } else if (mode === 'bazi') {
         stageBgImg.src = 'media/mingpan/scene-divination-hub.jpg';
         openBaziWheelPhase();
-        if (announce) showTransientExplain('泛黃宣紙已攤開：方向鍵撥輪，X 切乾坤造，按 A 落印起三折命盤。');
       } else if (mode === 'liuyao') {
+        closeSolarDrum(false);
         stageBgImg.src = 'media/mingpan/liuyao-desk.jpg';
         if (announce) {
           showTransientExplain(liuyaoSub === 'turtle'
@@ -1238,13 +1530,74 @@
       ls.px = ls.x; ls.py = ls.y;
       ls.extSpeed *= Math.pow(0.7, step60);
 
-      // Bazi Wheel continuous analog scrolling (redraws ONLY when dirty)
+      // Bazi Wheel: Long-press A to cast + Edit-mode analog long-push -> Solar Roller Drum + 600ms dwell auto-convert!
       if (stageMode === 'bazi' && baziPhase === 'wheel') {
-        baziScrollCooldown = Math.max(0, baziScrollCooldown - dt);
-        if (Math.abs(ls.y) > 0.42 && baziScrollCooldown <= 0) {
-          adjustBazi(ls.y > 0 ? 1 : -1);
-          baziScrollCooldown = Math.abs(ls.y) > 0.85 ? 0.14 : 0.30;
+        // 1) Long-press A (~0.55s) charges center seal ink halo and casts 3-fold chart
+        if (baziAHold && !baziAConsumed && !solarDrum.open) {
+          baziAHoldTime += dt;
+          const nextCharge = Math.max(0, Math.min(1, (baziAHoldTime - 0.10) / 0.45));
+          if (Math.abs(nextCharge - baziCastCharge) > 0.005) {
+            baziCastCharge = nextCharge;
+            baziWheelDirty = true;
+          }
+          if (baziAHoldTime >= 0.55) {
+            baziAConsumed = true;
+            baziAHold = false;
+            baziCastCharge = 0;
+            triggerBaziChartOnPaper();
+          }
+        } else if (baziCastCharge > 0) {
+          baziCastCharge = Math.max(0, baziCastCharge - dt * 5);
+          baziWheelDirty = true;
         }
+
+        // 2) Vertical stick / D-pad hold detection while editing
+        const stickDirY = Math.abs(ls.y) > 0.36 ? (ls.y > 0 ? 1 : -1) : 0;
+        const activeDir = stickDirY !== 0 ? stickDirY : dpadHoldDir;
+
+        if (solarDrum.open) {
+          // Smooth spring interpolation on drum display position
+          solarDrum.displayPos += (solarDrum.idx - solarDrum.displayPos) * (1 - Math.pow(0.70, step60));
+          if (activeDir !== 0) {
+            solarDrum.idleMs = 0;
+            solarDrum.stepCooldown -= dt;
+            if (solarDrum.stepCooldown <= 0) {
+              stepSolarDrum(activeDir);
+              const mag = stickDirY !== 0 ? Math.abs(ls.y) : 1.0;
+              solarDrum.stepCooldown = mag > 0.82 ? 0.075 : (mag > 0.58 ? 0.12 : 0.18);
+            }
+          } else {
+            solarDrum.stepCooldown = 0;
+            solarDrum.idleMs += dt * 1000;
+            if (solarDrum.idleMs >= 600) {
+              closeSolarDrum(true);
+            }
+          }
+          renderSolarDrumVisuals();
+        } else if (bazi.editing) {
+          if (activeDir !== 0) {
+            if (editPushDir !== activeDir) {
+              editPushDir = activeDir;
+              editHoldTime = 0;
+              if (now - lastEditStepAt > 110) {
+                lastEditStepAt = now;
+                adjustBazi(activeDir);
+              }
+            } else {
+              editHoldTime += dt;
+              if (editHoldTime >= 0.34) {
+                openSolarDrum(bazi.col, activeDir);
+              }
+            }
+          } else {
+            editPushDir = 0;
+            editHoldTime = 0;
+          }
+        } else {
+          editPushDir = 0;
+          editHoldTime = 0;
+        }
+
         if (baziWheelDirty) {
           drawBaziWheelOnPaper();
           baziWheelDirty = false;
@@ -1497,17 +1850,43 @@
     });
 
     baziWheelCanvas.addEventListener('click', e => {
-      if (!active || stageMode !== 'bazi' || baziPhase !== 'wheel') return;
+      if (!active || stageMode !== 'bazi' || baziPhase !== 'wheel' || solarDrum.open) return;
       const rect = baziWheelCanvas.getBoundingClientRect();
       const x = (e.clientX - rect.left) * (640 / rect.width);
       const y = (e.clientY - rect.top) * (480 / rect.height);
       if (Math.hypot(x - 320, y - 228) < 42) { triggerBaziChartOnPaper(); return; }
-      if (x < 160 && y < 222) { bazi.col = 0; adjustBazi(1); return; }
-      if (x < 160 && y >= 222) { bazi.col = 1; adjustBazi(1); return; }
-      if (x > 480 && y < 222) { bazi.col = 2; adjustBazi(1); return; }
-      if (x > 480 && y >= 222) { bazi.col = 3; adjustBazi(1); return; }
-      adjustBazi(1);
+      let clickedCol = -1;
+      if (x < 160 && y < 222) clickedCol = 0;
+      else if (x < 160 && y >= 222) clickedCol = 1;
+      else if (x > 480 && y < 222) clickedCol = 2;
+      else if (x > 480 && y >= 222) clickedCol = 3;
+      if (clickedCol >= 0) {
+        if (bazi.col === clickedCol && bazi.editing) {
+          openSolarDrum(clickedCol, 0);
+        } else {
+          bazi.col = clickedCol;
+          bazi.editing = true;
+          baziWheelDirty = true;
+          sfx('tick');
+        }
+      }
     });
+
+    if (solarDrumEl) {
+      solarDrumEl.addEventListener('wheel', e => {
+        if (!active || !solarDrum.open) return;
+        e.preventDefault();
+        stepSolarDrum(e.deltaY > 0 ? 1 : -1);
+      }, { passive: false });
+      solarDrumEl.addEventListener('click', e => {
+        if (!active || !solarDrum.open) return;
+        const r = solarDrumEl.getBoundingClientRect();
+        const ry = (e.clientY - r.top) / r.height;
+        if (ry < 0.36) stepSolarDrum(-1);
+        else if (ry > 0.64) stepSolarDrum(1);
+        else closeSolarDrum(true);
+      });
+    }
 
     let draggingShell = false;
     canvas.addEventListener('pointerdown', e => {
@@ -1549,9 +1928,11 @@
 
       leave() {
         active = false;
+        closeSolarDrum(false);
         clearLiuyaoTimers();
         hideExplainImmediate();
         aHeld = false; aShakeLocked = false;
+        baziAHold = false; baziCastCharge = 0; dpadHoldDir = 0; editPushDir = 0; editHoldTime = 0;
         if (rafId) { cancelAnimationFrame(rafId); rafId = null; }
       },
 
@@ -1564,8 +1945,11 @@
         if (action === 'a') {
           if (stageMode === 'hub') { setSubStage(hubFocus, true); return true; }
           if (stageMode === 'bazi') {
-            if (baziPhase === 'wheel') triggerBaziChartOnPaper();
-            else selectBaziChartNode(bazi.chartIdx, true);
+            if (baziPhase === 'wheel') {
+              // Handled via press/release edge in handleButtonEdge (short A = edit, long A = cast!)
+              return true;
+            }
+            selectBaziChartNode(bazi.chartIdx, true);
             return true;
           }
           if (stageMode === 'liuyao') {
@@ -1576,11 +1960,24 @@
             return true;
           }
         } else if (action === 'b') {
+          if (stageMode === 'bazi' && baziPhase === 'wheel') {
+            if (solarDrum.open) { closeSolarDrum(false); sfx('tick'); return true; }
+            if (bazi.editing) {
+              bazi.editing = false;
+              editPushDir = 0; editHoldTime = 0; dpadHoldDir = 0;
+              baziWheelDirty = true;
+              sfx('tick');
+              return true;
+            }
+            setSubStage('hub', false);
+            return true;
+          }
           if (stageMode === 'bazi' && baziPhase === 'chart') { openBaziWheelPhase(); return true; }
-          if (stageMode !== 'hub') { setSubStage('hub', true); return true; }
+          if (stageMode !== 'hub') { setSubStage('hub', false); return true; }
           return false; // Let cat-calendar.js return to Home
         } else if (action === 'x') {
           if (stageMode === 'bazi') {
+            if (solarDrum.open) return true;
             bazi.gender = bazi.gender === '乾造' ? '坤造' : '乾造';
             baziWheelDirty = true;
             sfx('tick');
@@ -1588,7 +1985,6 @@
               renderLiveBaziFold(false);
               selectBaziChartNode(bazi.chartIdx, false);
             }
-            showTransientExplain(`已切換命造為「${bazi.gender}」，大運順逆已同步重算。`);
             return true;
           }
           if (stageMode === 'liuyao') {
@@ -1597,14 +1993,15 @@
           }
         } else if (action === 'y') {
           if (stageMode === 'bazi') {
-            Object.assign(bazi, { year: 1997, month: 5, day: 27, hour: 0, gender: '乾造' });
+            closeSolarDrum(false);
+            Object.assign(bazi, { year: 1997, month: 5, isLeapMonth: false, day: 27, hour: 0, gender: '乾造' });
+            syncSolarFromLunar();
             baziWheelDirty = true;
             sfx('tick');
             if (baziPhase === 'chart') {
               renderLiveBaziFold(false);
               selectBaziChartNode(bazi.chartIdx, false);
             }
-            showTransientExplain('已重置生辰為「丁丑年五月廿七早子時 · 乾造」。');
             return true;
           }
           if (stageMode === 'liuyao') {
@@ -1613,15 +2010,41 @@
           }
         } else if (action === 'left' || action === 'right' || action === 'up' || action === 'down') {
           if (stageMode === 'hub') {
-            if (action === 'left') setHubFocus('bazi', true);
-            if (action === 'right') setHubFocus('liuyao', true);
+            if (action === 'left') setHubFocus('bazi', false);
+            if (action === 'right') setHubFocus('liuyao', false);
             return true;
           }
           if (stageMode === 'bazi' && baziPhase === 'wheel') {
-            if (action === 'left')  { bazi.col = (bazi.col + 3) % 4; baziWheelDirty = true; sfx('tick'); }
-            if (action === 'right') { bazi.col = (bazi.col + 1) % 4; baziWheelDirty = true; sfx('tick'); }
-            if (action === 'up')    adjustBazi(-1);
-            if (action === 'down')  adjustBazi(1);
+            if (solarDrum.open) {
+              // Continuous analog / held D-pad already drives drum in tick(); single tap fallback only when neutral
+              if (Math.abs(ls.y) <= 0.36 && dpadHoldDir === 0) {
+                if (action === 'up') stepSolarDrum(-1);
+                else if (action === 'down') stepSolarDrum(1);
+              }
+              return true;
+            }
+            if (bazi.editing) {
+              // While editing, Up/Down adjusts -1/+1 (debounced against tick() analog trigger); Left/Right stays locked on field
+              if (action === 'up' || action === 'down') {
+                const nowMs = performance.now();
+                if (nowMs - lastEditStepAt > 110) {
+                  lastEditStepAt = nowMs;
+                  adjustBazi(action === 'up' ? -1 : 1);
+                }
+              }
+              return true;
+            }
+            // Browse mode: 2D spatial focus across the 4 corner fields (0=TL年, 1=BL月, 2=TR日, 3=BR時)
+            const prevCol = bazi.col;
+            if (action === 'left' || action === 'right') {
+              bazi.col = bazi.col < 2 ? bazi.col + 2 : bazi.col - 2;
+            } else if (action === 'up' || action === 'down') {
+              bazi.col = (bazi.col % 2 === 0) ? bazi.col + 1 : bazi.col - 1;
+            }
+            if (bazi.col !== prevCol) {
+              baziWheelDirty = true;
+              sfx('tick');
+            }
             return true;
           }
           if (stageMode === 'bazi' && baziPhase === 'chart') {
@@ -1659,10 +2082,10 @@
           }
         } else if (action === 'l1' || action === 'r1') {
           if (stageMode === 'bazi' && baziPhase === 'chart') {
-            switchBaziFold(bazi.fold + (action === 'l1' ? -1 : 1), true);
+            switchBaziFold(bazi.fold + (action === 'l1' ? -1 : 1));
             return true;
           }
-          if (stageMode === 'bazi' && baziPhase === 'wheel') {
+          if (stageMode === 'bazi' && baziPhase === 'wheel' && !bazi.editing && !solarDrum.open) {
             bazi.col = (bazi.col + (action === 'l1' ? 3 : 1)) % 4;
             baziWheelDirty = true;
             sfx('tick');
@@ -1685,7 +2108,48 @@
 
       handleButtonEdge(ev) {
         if (!active || !ev) return;
+        if (ev.name === 'Up' || ev.name === 'Down') {
+          const dir = ev.name === 'Up' ? -1 : 1;
+          if (ev.pressed) {
+            dpadHoldDir = dir;
+          } else if (dpadHoldDir === dir) {
+            dpadHoldDir = 0;
+          }
+          return;
+        }
         if (ev.name === 'A') {
+          if (stageMode === 'bazi' && baziPhase === 'wheel') {
+            if (ev.pressed) {
+              if (performance.now() - baziEnteredAt < 140) return;
+              if (solarDrum.open) {
+                closeSolarDrum(true);
+                baziAConsumed = true;
+                return;
+              }
+              baziAHold = true;
+              baziAHoldTime = 0;
+              baziAConsumed = false;
+            } else {
+              const wasHolding = baziAHold;
+              const wasConsumed = baziAConsumed;
+              baziAHold = false;
+              baziAHoldTime = 0;
+              baziAConsumed = false;
+              if (baziCastCharge > 0) {
+                baziCastCharge = 0;
+                baziWheelDirty = true;
+              }
+              if (wasHolding && !wasConsumed && !solarDrum.open) {
+                // Short press A: enter edit mode for focused field (or confirm & exit if already editing)
+                bazi.editing = !bazi.editing;
+                editPushDir = 0;
+                editHoldTime = 0;
+                baziWheelDirty = true;
+                sfx('tick');
+              }
+            }
+            return;
+          }
           if (ev.pressed) {
             if (stageMode === 'liuyao' && liuyaoSub === 'turtle' && !turtle.done) {
               aHeld = true;
@@ -1711,8 +2175,8 @@
         ls.y = ev.ly || 0;
         ls.extSpeed = ev.speed || 0;
         if (stageMode === 'hub') {
-          if (ls.x < -0.45) setHubFocus('bazi', true);
-          else if (ls.x > 0.45) setHubFocus('liuyao', true);
+          if (ls.x < -0.45) setHubFocus('bazi', false);
+          else if (ls.x > 0.45) setHubFocus('liuyao', false);
         } else if (stageMode === 'liuyao' && liuyaoSub === 'shengbei' && bei.charging && Math.abs(ls.y) < 0.16 && !aHeld) {
           flingShengbei(Math.max(0.45, bei.charge), bei.angle);
         }
