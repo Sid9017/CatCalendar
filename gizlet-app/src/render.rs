@@ -33,8 +33,6 @@ pub struct Assets {
     pub cat_head: ffi::Texture2D,
     pub prop_compass: ffi::Texture2D,
     pub prop_tarot: ffi::Texture2D,
-    pub roller_blue: ffi::Texture2D,
-    pub roller_red: ffi::Texture2D,
     // Scrolls
     pub scroll_blue_plain: ffi::Texture2D,
     pub scroll_blue_art: ffi::Texture2D,
@@ -242,8 +240,6 @@ impl Assets {
             cat_head: load_tex(root, "images/rig/cat-head.png"),
             prop_compass: load_tex(root, "images/rig/prop-compass.png"),
             prop_tarot: load_tex(root, "images/rig/prop-tarot.png"),
-            roller_blue: load_tex(root, "images/rig/roller-blue.png"),
-            roller_red: load_tex(root, "images/rig/roller-red.png"),
             scroll_blue_plain: load_tex(root, "images/scroll-blue-plain.jpg"),
             scroll_blue_art: load_tex(root, "images/scroll-blue-constellations.jpg"),
             paw_today_stamp: load_tex(root, "images/paw-today-stamp.png"),
@@ -868,7 +864,6 @@ fn draw_home(app: &App, a: &Assets) {
 fn draw_blue_scroll(app: &App, a: &Assets) {
     let open = app.scroll_open_t;
     let ink = app.scroll_ink_t;
-    let h = VH * open;
     draw_tex_fit(a.bg_paper, 0.0, 0.0, VW, VH, col(255, 255, 255, 255));
     let (sw, sh) = screen_dims();
     unsafe {
@@ -1069,15 +1064,11 @@ fn draw_blue_scroll(app: &App, a: &Assets) {
     }
 
     unsafe { ffi::EndScissorMode(); }
-    if open < 0.99 {
-        draw_tex_fit(a.roller_blue, 0.0, (h - 28.0).max(0.0), VW, 38.0, col(255, 255, 255, 255));
-    }
 }
 
 fn draw_red_scroll(app: &App, a: &Assets) {
     let open = app.scroll_open_t;
     let ink = app.scroll_ink_t;
-    let h = VH * open;
     draw_tex_fit(a.bg_paper, 0.0, 0.0, VW, VH, col(255, 255, 255, 255));
     let (sw, sh) = screen_dims();
     unsafe {
@@ -1315,9 +1306,6 @@ fn draw_red_scroll(app: &App, a: &Assets) {
     }
 
     unsafe { ffi::EndScissorMode(); }
-    if open < 0.99 {
-        draw_tex_fit(a.roller_red, 0.0, (h - 28.0).max(0.0), VW, 38.0, col(255, 255, 255, 255));
-    }
 }
 
 fn draw_hub(app: &App, a: &Assets) {

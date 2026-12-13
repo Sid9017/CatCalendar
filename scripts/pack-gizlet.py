@@ -87,8 +87,6 @@ ASSET_COPY_MAP: list[tuple[str, str]] = [
     ("ui/media/rig/cat-head.png", "images/rig/cat-head.png"),
     ("ui/media/rig/prop-compass.png", "images/rig/prop-compass.png"),
     ("ui/media/rig/prop-tarot.png", "images/rig/prop-tarot.png"),
-    ("ui/media/rig/roller-blue.png", "images/rig/roller-blue.png"),
-    ("ui/media/rig/roller-red.png", "images/rig/roller-red.png"),
     # Dual Scrolls (Blue Gregorian & Red Lunar Almanac)
     ("design/miaoli/assets/scroll-blue-plain.jpg", "images/scroll-blue-plain.jpg"),
     ("design/miaoli/assets/scroll-blue-constellations.jpg", "images/scroll-blue-constellations.jpg"),
