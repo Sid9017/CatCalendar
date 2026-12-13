@@ -722,20 +722,251 @@
       showTransientExplain(`泛黃宣紙三折命盤已成：${data.natalYearGZ}年 · ${data.gender}（L1 / R1 翻折）。`);
     }
 
+    // ── Deterministic Vintage Letterpress / Woodblock Mottled Ink Stroke Engine ──
+    // Matches Huiwen-mincho's organic carved edges & paper-grain ink wear (100% deterministic, zero flicker!)
+    let wheelStrokeCanvas = null;
+    let inkMottleCanvas = null;
+
+    function hash01(n) {
+      let x = Math.sin(n * 127.1 + 311.7) * 43758.5453123;
+      return x - Math.floor(x);
+    }
+
+    function smoothNoise1D(t, seed) {
+      const i = Math.floor(t);
+      const f = t - i;
+      const u = f * f * (3 - 2 * f);
+      return hash01(i + seed * 97.3) * (1 - u) + hash01(i + 1 + seed * 97.3) * u;
+    }
+
+    function ensureWoodblockLayers() {
+      if (!wheelStrokeCanvas) {
+        wheelStrokeCanvas = document.createElement('canvas');
+        wheelStrokeCanvas.width = 640;
+        wheelStrokeCanvas.height = 480;
+      }
+      if (!inkMottleCanvas) {
+        inkMottleCanvas = document.createElement('canvas');
+        inkMottleCanvas.width = 640;
+        inkMottleCanvas.height = 480;
+        const mctx = inkMottleCanvas.getContext('2d');
+        // Multi-scale deterministic paper-grain voids punched out of ink via destination-out
+        // 1) Medium dry-press wear patches (soft organic ink starvation)
+        for (let i = 0; i < 420; i++) {
+          const x = hash01(i * 3.1 + 11) * 640;
+          const y = hash01(i * 5.7 + 23) * 480;
+          const rx = 2.0 + hash01(i * 7.3 + 37) * 5.5;
+          const ry = 1.4 + hash01(i * 9.1 + 53) * 4.2;
+          const ang = hash01(i * 11.3 + 71) * Math.PI;
+          const a = 0.14 + hash01(i * 13.7 + 89) * 0.24;
+          mctx.save();
+          mctx.translate(x, y);
+          mctx.rotate(ang);
+          mctx.fillStyle = `rgba(0,0,0,${a.toFixed(3)})`;
+          mctx.beginPath();
+          mctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
+          mctx.fill();
+          mctx.restore();
+        }
+        // 2) Fine letterpress stipple / Xuan-paper fiber pores (matches Huiwen-mincho texture!)
+        for (let i = 0; i < 5200; i++) {
+          const x = hash01(i * 1.73 + 101) * 640;
+          const y = hash01(i * 2.91 + 211) * 480;
+          const r = 0.45 + hash01(i * 4.19 + 307) * 1.15;
+          const a = 0.22 + hash01(i * 6.31 + 409) * 0.52;
+          mctx.fillStyle = `rgba(0,0,0,${a.toFixed(3)})`;
+          mctx.fillRect(x, y, r, r * (0.7 + hash01(i * 8.1) * 0.8));
+        }
+      }
+    }
+
+    function drawWoodblockLine(g, x1, y1, x2, y2, baseW, rgb, alpha, seed) {
+      const dx = x2 - x1, dy = y2 - y1;
+      const len = Math.hypot(dx, dy);
+      if (len < 1) return;
+      const nx = -dy / len, ny = dx / len;
+      const step = 3.2;
+      const segs = Math.max(3, Math.ceil(len / step));
+      g.lineCap = 'round';
+      g.lineJoin = 'round';
+
+      // Subtle paper ink-bleed under-pass
+      g.beginPath();
+      for (let i = 0; i <= segs; i++) {
+        const t = i / segs;
+        const wob = (smoothNoise1D(i * 0.34, seed) - 0.5) * 0.85
+                  + (hash01(i * 1.9 + seed * 41) - 0.5) * 0.32;
+        const px = x1 + dx * t + nx * wob;
+        const py = y1 + dy * t + ny * wob;
+        if (i === 0) g.moveTo(px, py);
+        else g.lineTo(px, py);
+      }
+      g.strokeStyle = `rgba(${rgb},${(alpha * 0.16).toFixed(3)})`;
+      g.lineWidth = baseW + 1.15;
+      g.stroke();
+
+      // Main variable-pressure woodblock letterpress segments
+      let px0 = x1, py0 = y1;
+      for (let i = 1; i <= segs; i++) {
+        const t = i / segs;
+        const wob = (smoothNoise1D(i * 0.34, seed) - 0.5) * 0.82
+                  + (hash01(i * 2.3 + seed * 59) - 0.5) * 0.34;
+        const px1 = x1 + dx * t + nx * wob;
+        const py1 = y1 + dy * t + ny * wob;
+        const press = 0.72 + smoothNoise1D(i * 0.42, seed + 17) * 0.52;
+        const inkVar = 0.76 + hash01(i * 3.7 + seed * 83) * 0.28;
+        // Occasional micro dry-press gap on thin/long rules
+        const skip = hash01(i * 5.3 + seed * 131) < 0.045;
+        if (!skip) {
+          g.beginPath();
+          g.moveTo(px0, py0);
+          g.lineTo(px1, py1);
+          g.strokeStyle = `rgba(${rgb},${Math.min(1, alpha * inkVar).toFixed(3)})`;
+          g.lineWidth = Math.max(0.55, baseW * press);
+          g.stroke();
+        }
+        px0 = px1; py0 = py1;
+      }
+    }
+
+    function drawWoodblockRect(g, x, y, w, h, baseW, rgb, alpha, seed) {
+      const ov = 0.45; // tiny lead-type corner overlap
+      drawWoodblockLine(g, x - ov, y, x + w + ov, y, baseW, rgb, alpha, seed + 1);
+      drawWoodblockLine(g, x + w, y - ov, x + w, y + h + ov, baseW, rgb, alpha, seed + 2);
+      drawWoodblockLine(g, x + w + ov, y + h, x - ov, y + h, baseW, rgb, alpha, seed + 3);
+      drawWoodblockLine(g, x, y + h + ov, x, y - ov, baseW, rgb, alpha, seed + 4);
+    }
+
+    function drawWoodblockCircle(g, cx, cy, r, baseW, rgb, alpha, seed) {
+      const circ = 2 * Math.PI * r;
+      const segs = Math.max(48, Math.round(circ / 3.0));
+      g.lineCap = 'round';
+      g.lineJoin = 'round';
+
+      const pts = [];
+      for (let i = 0; i <= segs; i++) {
+        const a = (i / segs) * Math.PI * 2;
+        // Periodic smooth carving drift so seam at 0/2π closes cleanly
+        const drift = Math.sin(a * 3 + seed) * 0.36
+                    + Math.cos(a * 7 - seed * 1.7) * 0.22
+                    + Math.sin(a * 13 + seed * 2.3) * 0.14
+                    + (hash01((i % segs) * 2.1 + seed * 67) - 0.5) * 0.34;
+        const rr = r + drift;
+        pts.push([cx + Math.cos(a) * rr, cy + Math.sin(a) * rr]);
+      }
+
+      // Soft ink-bleed under-pass
+      g.beginPath();
+      pts.forEach((p, idx) => idx === 0 ? g.moveTo(p[0], p[1]) : g.lineTo(p[0], p[1]));
+      g.strokeStyle = `rgba(${rgb},${(alpha * 0.15).toFixed(3)})`;
+      g.lineWidth = baseW + 1.2;
+      g.stroke();
+
+      // Main variable-pressure carved woodblock segments
+      for (let i = 0; i < segs; i++) {
+        const a = (i / segs) * Math.PI * 2;
+        const press = 0.72 + (0.5 + 0.5 * Math.sin(a * 5 + seed * 1.9)) * 0.44
+                    + (hash01(i * 3.1 + seed * 43) - 0.5) * 0.22;
+        const inkVar = 0.74 + hash01(i * 4.7 + seed * 91) * 0.3;
+        if (hash01(i * 6.1 + seed * 149) < 0.038) continue;
+        g.beginPath();
+        g.moveTo(pts[i][0], pts[i][1]);
+        g.lineTo(pts[i + 1][0], pts[i + 1][1]);
+        g.strokeStyle = `rgba(${rgb},${Math.min(1, alpha * inkVar).toFixed(3)})`;
+        g.lineWidth = Math.max(0.55, baseW * press);
+        g.stroke();
+      }
+    }
+
     // ── Bazi Woodblock Birth Wheel on Same Aged Yellowed Xuan Paper ──
     function drawBaziWheelOnPaper() {
       bwCtx.clearRect(0, 0, 640, 480);
       if (stageMode !== 'bazi' || baziPhase !== 'wheel') return;
+      ensureWoodblockLayers();
+      const wsCtx = wheelStrokeCanvas.getContext('2d');
+      wsCtx.clearRect(0, 0, 640, 480);
+      wsCtx.globalCompositeOperation = 'source-over';
+
       const cx = 320, cy = 228;
       const data = computeBaziData(bazi);
+      const INK_RGB = '18, 15, 12';
 
-      // Frame sits strictly above the transient bottom explain safe zone (y <= 440)
-      bwCtx.strokeStyle = 'rgba(20, 17, 14, 0.78)';
-      bwCtx.lineWidth = 1.8;
-      bwCtx.strokeRect(18, 12, 604, 428);
-      bwCtx.lineWidth = 0.8;
-      bwCtx.strokeRect(24, 18, 592, 416);
+      // Double woodblock frame sitting strictly above the transient bottom explain safe zone (y <= 440)
+      drawWoodblockRect(wsCtx, 18, 12, 604, 428, 2.2, INK_RGB, 0.84, 11);
+      drawWoodblockRect(wsCtx, 24, 18, 592, 416, 1.0, INK_RGB, 0.74, 23);
 
+      // Concentric mottled woodblock rotary Gan-Zhi rings
+      const rings = [
+        { r: 122, active: bazi.col === 0, seed: 31 },
+        { r: 94,  active: bazi.col === 1, seed: 47 },
+        { r: 67,  active: bazi.col === 2, seed: 61 },
+        { r: 41,  active: bazi.col === 3, seed: 79 },
+      ];
+      rings.forEach(rg => {
+        drawWoodblockCircle(
+          wsCtx, cx, cy, rg.r,
+          rg.active ? 2.6 : 1.15,
+          INK_RGB,
+          rg.active ? 0.92 : 0.46,
+          rg.seed
+        );
+        if (rg.active) {
+          drawWoodblockCircle(wsCtx, cx, cy, rg.r - 3.2, 0.9, INK_RGB, 0.36, rg.seed + 5);
+        }
+      });
+
+      // 12 Earthly Branch radial woodblock tick marks
+      for (let i = 0; i < 12; i++) {
+        const a = -Math.PI / 2 + i * (Math.PI / 6);
+        drawWoodblockLine(
+          wsCtx,
+          cx + Math.cos(a) * 122, cy + Math.sin(a) * 122,
+          cx + Math.cos(a) * 130, cy + Math.sin(a) * 130,
+          1.45, INK_RGB, 0.72, 100 + i
+        );
+      }
+
+      // 4 Corner selectable woodblock boxes (active box gets mottled ink wash + heavy carved frame)
+      const cols = [
+        { label: '生年干支', val: data.natalYearGZ + '年', x: 94,  y: 174, seed: 201 },
+        { label: '農曆月份', val: MONTHS_TC[bazi.month - 1], x: 94,  y: 270, seed: 211 },
+        { label: '農曆日期', val: DAYS_TC[bazi.day - 1], x: 546, y: 174, seed: 223 },
+        { label: '出生時辰', val: HOURS_TC[bazi.hour], x: 546, y: 270, seed: 233 },
+      ];
+      cols.forEach((c, idx) => {
+        const act = bazi.col === idx;
+        if (act) {
+          wsCtx.fillStyle = 'rgba(20, 17, 14, 0.095)';
+          wsCtx.fillRect(c.x - 60, c.y - 34, 120, 68);
+        }
+        drawWoodblockRect(
+          wsCtx, c.x - 60, c.y - 34, 120, 68,
+          act ? 2.4 : 1.2,
+          INK_RGB,
+          act ? 0.92 : 0.48,
+          c.seed
+        );
+        if (act) {
+          drawWoodblockRect(wsCtx, c.x - 57, c.y - 31, 114, 62, 0.75, INK_RGB, 0.34, c.seed + 7);
+        }
+      });
+
+      // Center seal circle with mottled ink wash + woodblock ring
+      wsCtx.beginPath();
+      wsCtx.arc(cx, cy, 38, 0, Math.PI * 2);
+      wsCtx.fillStyle = 'rgba(20, 17, 14, 0.09)';
+      wsCtx.fill();
+      drawWoodblockCircle(wsCtx, cx, cy, 38, 2.0, INK_RGB, 0.88, 307);
+
+      // Punch authentic Xuan-paper grain & dry-press pores out of all rings/borders/boxes
+      wsCtx.globalCompositeOperation = 'destination-out';
+      wsCtx.drawImage(inkMottleCanvas, 0, 0);
+      wsCtx.globalCompositeOperation = 'source-over';
+
+      // Composite mottled woodblock frame & rings onto the Xuan paper canvas
+      bwCtx.drawImage(wheelStrokeCanvas, 0, 0);
+
+      // Crisp Huiwen-mincho typography drawn cleanly over the mottled ink framework
       bwCtx.fillStyle = '#120f0c';
       bwCtx.font = '700 22px "MiaoliBrush", "MiaoliFallback", "Songti TC", serif';
       bwCtx.textAlign = 'center';
@@ -745,55 +976,16 @@
       bwCtx.fillStyle = '#2b241d';
       bwCtx.fillText(`${data.lunarLine} · ${bazi.gender}`, cx, 66);
 
-      const rings = [
-        { r: 122, active: bazi.col === 0 },
-        { r: 94,  active: bazi.col === 1 },
-        { r: 67,  active: bazi.col === 2 },
-        { r: 41,  active: bazi.col === 3 },
-      ];
-      rings.forEach(rg => {
-        bwCtx.beginPath();
-        bwCtx.arc(cx, cy, rg.r, 0, Math.PI * 2);
-        bwCtx.strokeStyle = rg.active ? '#110e0b' : 'rgba(24, 20, 16, 0.42)';
-        bwCtx.lineWidth = rg.active ? 2.4 : 1.0;
-        bwCtx.stroke();
-        if (rg.active) {
-          bwCtx.beginPath();
-          bwCtx.arc(cx, cy, rg.r - 3, 0, Math.PI * 2);
-          bwCtx.strokeStyle = 'rgba(20, 17, 14, 0.35)';
-          bwCtx.lineWidth = 0.8;
-          bwCtx.stroke();
-        }
-      });
-
       bwCtx.fillStyle = '#16120e';
       bwCtx.font = '700 15px "MiaoliBrush", "MiaoliFallback", "Songti TC", serif';
       bwCtx.textAlign = 'center';
       bwCtx.textBaseline = 'middle';
       for (let i = 0; i < 12; i++) {
         const a = -Math.PI / 2 + i * (Math.PI / 6);
-        bwCtx.beginPath();
-        bwCtx.moveTo(cx + Math.cos(a) * 122, cy + Math.sin(a) * 122);
-        bwCtx.lineTo(cx + Math.cos(a) * 130, cy + Math.sin(a) * 130);
-        bwCtx.strokeStyle = 'rgba(20,17,14,0.62)';
-        bwCtx.lineWidth = 1.2;
-        bwCtx.stroke();
         bwCtx.fillText(BRANCHES[i], cx + Math.cos(a) * 143, cy + Math.sin(a) * 143);
       }
 
-      const cols = [
-        { label: '生年干支', val: data.natalYearGZ + '年', x: 94,  y: 174 },
-        { label: '農曆月份', val: MONTHS_TC[bazi.month - 1], x: 94,  y: 270 },
-        { label: '農曆日期', val: DAYS_TC[bazi.day - 1], x: 546, y: 174 },
-        { label: '出生時辰', val: HOURS_TC[bazi.hour], x: 546, y: 270 },
-      ];
-      cols.forEach((c, idx) => {
-        const act = bazi.col === idx;
-        bwCtx.strokeStyle = act ? '#110e0b' : 'rgba(24, 20, 16, 0.42)';
-        bwCtx.lineWidth = act ? 2.2 : 1.1;
-        bwCtx.fillStyle = act ? 'rgba(20, 17, 14, 0.09)' : 'transparent';
-        bwCtx.fillRect(c.x - 60, c.y - 34, 120, 68);
-        bwCtx.strokeRect(c.x - 60, c.y - 34, 120, 68);
+      cols.forEach(c => {
         bwCtx.fillStyle = '#2b241d';
         bwCtx.font = '700 14px "MiaoliBrush", "MiaoliFallback", "Songti TC", serif';
         bwCtx.fillText(c.label, c.x, c.y - 13);
@@ -802,13 +994,6 @@
         bwCtx.fillText(c.val, c.x, c.y + 14);
       });
 
-      bwCtx.beginPath();
-      bwCtx.arc(cx, cy, 38, 0, Math.PI * 2);
-      bwCtx.fillStyle = 'rgba(20, 17, 14, 0.09)';
-      bwCtx.fill();
-      bwCtx.strokeStyle = '#110e0b';
-      bwCtx.lineWidth = 1.8;
-      bwCtx.stroke();
       bwCtx.fillStyle = '#110e0b';
       bwCtx.font = '800 15.5px "MiaoliBrush", "MiaoliFallback", "Songti TC", serif';
       bwCtx.fillText('按Ａ落印', cx, cy - 9);
