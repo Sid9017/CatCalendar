@@ -1221,13 +1221,10 @@ fn draw_blue_scroll(app: &App, a: &Assets) {
         }
         let _ = c_pt;
 
-        // Bottom-right element-style fading button HUD (inside open scroll)
+        // Bottom-right element-style fading button HUD (B back only)
         let ha = app.hud_hint_alpha * ink;
         if ha > 0.02 {
-            let cy_h = 456.0;
-            let mut rx = 612.0;
-            rx = draw_hud_item_face(a, rx, cy_h, "B", "返回", ha, app.hud_b_down, false);
-            let _ = draw_hud_item_shoulder(a, rx, cy_h, "L1", "收回", ha, app.hud_l1_down, false);
+            let _ = draw_hud_item_face(a, 612.0, 456.0, "B", "返回", ha, app.hud_b_down, false);
         }
     }
 
@@ -1463,13 +1460,10 @@ fn draw_red_scroll(app: &App, a: &Assets) {
         draw_text_center(a.font_zh_sm, &format!("{}時{}", BRANCHES[shichen_idx], KE_NAMES[ke_idx]), pill_cx, 399.5, 16.0, 1.0, red_ink);
         draw_text_center(a.font_zh_sm, "明堂吉時", pill_cx, 421.0, 13.5, 1.2, gold_dim);
 
-        // Bottom-right element-style fading button HUD cleanly inside gold frame
+        // Bottom-right element-style fading button HUD cleanly inside gold frame (B back only)
         let ha = app.hud_hint_alpha * ink;
         if ha > 0.02 {
-            let cy_h = 447.0;
-            let mut rx = 610.0;
-            rx = draw_hud_item_face(a, rx, cy_h, "B", "返回", ha, app.hud_b_down, false);
-            let _ = draw_hud_item_shoulder(a, rx, cy_h, "R1", "收回", ha, app.hud_r1_down, false);
+            let _ = draw_hud_item_face(a, 610.0, 447.0, "B", "返回", ha, app.hud_b_down, false);
         }
     }
 

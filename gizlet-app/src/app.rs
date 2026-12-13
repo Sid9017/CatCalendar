@@ -1199,10 +1199,7 @@ impl App {
                 if self.scroll_open_t >= 0.72 {
                     self.scroll_ink_t = (self.scroll_ink_t + dt / 0.78).min(1.0);
                 }
-                if ctrl.pressed(Button::B)
-                    || (self.screen == Screen::BlueScroll && (ctrl.pressed(Button::L1) || ctrl.pressed(Button::L2)))
-                    || (self.screen == Screen::RedScroll && (ctrl.pressed(Button::R1) || ctrl.pressed(Button::R2)))
-                {
+                if ctrl.pressed(Button::B) {
                     self.screen = Screen::Home;
                     sfx.play(Sfx::Card);
                 }
