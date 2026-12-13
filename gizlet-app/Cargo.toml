@@ -1,0 +1,23 @@
+[package]
+name = "cat-calendar"
+description = "Cat Calendar (喵历) native Rust + raylib Gizlet OS app"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+publish = false
+
+[[bin]]
+name = "cat-calendar"
+path = "src/main.rs"
+
+[features]
+gizlet-os = ["raylib-sys/nobuild", "gizlet-device-input/evdev"]
+
+[dependencies]
+raylib-sys = "6.0"
+gizlet-device-input = { git = "https://github.com/gizlet/device-input", tag = "v1.4.2", features = ["raylib"] }
+
+[profile.release]
+lto = "thin"
+strip = true
+opt-level = 2

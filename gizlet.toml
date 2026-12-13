@@ -1,0 +1,67 @@
+id = "io.gizlet.cat-calendar"
+version = "0.1.0"
+name = "Cat Calendar"
+kind = "app"
+category = "app"
+subcategories = ["utility"]
+description = "Interactive 2.5D orange cat desk with Gregorian & Chinese Lunar scrolls, aged Xuan-paper Bazi chart, bronze shell Liuyao/Shengbei, and LUNA 78-card Tarot."
+color = "#1F4854"
+license = "MIT"
+runtime = 1
+icon = "scripts/AppIcon.png"
+
+[names]
+zh-CN = "喵历"
+
+[descriptions]
+zh-CN = "可交互 2.5D 橘猫案台：星空公历与梨花黄历双卷轴、泛黄宣纸四柱八字三折盘、桌面黑墨六爻与圣杯、以及 LUNA 78 张塔罗牌。"
+
+[[packages]]
+target = "aarch64-unknown-linux-gnu"
+tier = "lite"
+entry = "bin/cat-calendar"
+
+[[controls]]
+button = "dpad"
+action = "Navigate props, wheel, folds, and cards"
+actions = { zh-CN = "切换法器、拨动生辰、翻折与选牌" }
+
+[[controls]]
+button = "a"
+action = "Enter / Edit / Long-press to cast or shake"
+actions = { zh-CN = "进入 / 编辑 / 长按起盘或摇卦" }
+
+[[controls]]
+button = "b"
+action = "Back / Exit edit"
+actions = { zh-CN = "返回 / 退出编辑" }
+
+[[controls]]
+button = "x"
+action = "Toggle gender / Shengbei / Tarot spread"
+actions = { zh-CN = "切换乾坤造 / 圣杯 / 塔罗牌阵" }
+
+[[controls]]
+button = "y"
+action = "Reset birth / Liuyao / Shuffle Tarot"
+actions = { zh-CN = "重置生辰 / 清桌重起 / 塔罗洗牌" }
+
+[[controls]]
+button = "l"
+action = "Previous prop or Bazi fold"
+actions = { zh-CN = "切换道具 / 上一折" }
+
+[[controls]]
+button = "r"
+action = "Next prop or Bazi fold"
+actions = { zh-CN = "切换道具 / 下一折" }
+
+[[controls]]
+button = "l2"
+action = "Pull Blue Gregorian scroll"
+actions = { zh-CN = "拉出星空公历卷轴" }
+
+[[controls]]
+button = "r2"
+action = "Pull Red Lunar almanac scroll"
+actions = { zh-CN = "拉出梨花黄历卷轴" }
