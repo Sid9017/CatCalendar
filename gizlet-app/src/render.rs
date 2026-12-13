@@ -139,7 +139,7 @@ fn collect_codepoints() -> Vec<i32> {
         "公曆選擇年份月份日期時辰",
         "塔羅牌陣現況阻力指引過去現在未來心意阻礙走向正位逆位沙漏倒轉七十八張已重新洗勻切換典籍翻閱解讀",
         "宜忌沖煞東南西北鼠牛虎兔龍蛇馬羊猴雞狗豬祭祀祈福求嗣開光出行嫁娶納采訂盟開市立券修造動土栽種納畜安床會親友沐浴裁衣冠笄移徙交易掛匾納財齋醮解除掃舍安葬破土伐木作梁詞訟遠行掘井開倉出貨財置產針灸造橋入宅安門修墳行喪作灶",
-        "儀政秘諭音餘納七四次節氣值神喵曆暦歲匱黃道堂刻吉欄編微調呼滾輪退換覽鍵方向短長按停秒留自±拋輯錢住切力蓄鬆開拉翻折式返模閱",
+        "儀政秘諭音餘納七四次節氣值神喵曆暦歲匱黃道堂刻吉欄編微調呼滾輪退換覽鍵方向短長按停秒留自±拋輯錢住切力蓄鬆開拉翻折式返模閱法器收回進入抽洗",
         "·・，。：；！？「」（）《》○×／—…　ＡＢＸＹＬＲ１２"
     );
     add_str(static_corpus, &mut set);
@@ -544,18 +544,19 @@ pub fn draw_app(app: &App, a: &Assets) {
         draw_tex_fit(dst_tex, 0.0, 0.0, VW, VH, col_a(255, 255, 255, ease));
     }
 
-    // Transient bottom explain bar (auto-fades out smoothly in final 0.85s; omitted on Bazi/Liuyao where element-style fading HUD lives)
+    // Transient bottom explain bar (auto-fades; on Tarot lifted cleanly above bottom-right button HUD; omitted on Bazi/Liuyao)
     let allow_explain = !matches!(app.screen, Screen::BaziWheel | Screen::BaziChart | Screen::Liuyao);
     if allow_explain && app.explain_timer > 0.0 && !app.explain_msg.is_empty() {
         let alpha = (app.explain_timer / 0.85).min(1.0);
+        let ey = if app.screen == Screen::Tarot { 408 } else { 446 };
         unsafe {
-            ffi::DrawRectangle(16, 446, 608, 28, col_a(14, 24, 28, 0.88 * alpha));
+            ffi::DrawRectangle(16, ey, 608, 28, col_a(14, 24, 28, 0.86 * alpha));
         }
         draw_text_center(
             a.font_zh_sm,
             &app.explain_msg,
             320.0,
-            452.0,
+            ey as f32 + 6.0,
             15.5,
             0.6,
             col_a(243, 230, 202, alpha),
@@ -851,6 +852,17 @@ fn draw_home(app: &App, a: &Assets) {
         }
         draw_raised_paws();
     }
+
+    // Bottom-right element-style fading R36S actionable button HUD
+    let ha = app.hud_hint_alpha;
+    if ha > 0.02 {
+        let cy_h = 460.0;
+        let mut rx = 622.0;
+        rx = draw_hud_item_face(a, rx, cy_h, "A", "進入", ha, app.hud_a_down, true);
+        rx = draw_hud_item_shoulder(a, rx, cy_h, "R1", "黃曆", ha, app.hud_r1_down, true);
+        rx = draw_hud_item_shoulder(a, rx, cy_h, "L1", "公曆", ha, app.hud_l1_down, true);
+        let _ = draw_hud_item_dpad(a, rx, cy_h, "換法器", ha, app.hud_dpad_dir, true);
+    }
 }
 
 fn draw_blue_scroll(app: &App, a: &Assets) {
@@ -1045,6 +1057,15 @@ fn draw_blue_scroll(app: &App, a: &Assets) {
             ffi::DrawCircle(cx as i32, cy as i32, 1.5, silver);
         }
         let _ = c_pt;
+
+        // Bottom-right element-style fading button HUD (inside open scroll)
+        let ha = app.hud_hint_alpha * ink;
+        if ha > 0.02 {
+            let cy_h = 456.0;
+            let mut rx = 612.0;
+            rx = draw_hud_item_face(a, rx, cy_h, "B", "返回", ha, app.hud_b_down, false);
+            let _ = draw_hud_item_shoulder(a, rx, cy_h, "L1", "收回", ha, app.hud_l1_down, false);
+        }
     }
 
     unsafe { ffi::EndScissorMode(); }
@@ -1274,14 +1295,23 @@ fn draw_red_scroll(app: &App, a: &Assets) {
             }
         }
 
-        // 8. Bottom Shichen readout pill + caption
+        // 8. Bottom Shichen readout pill + caption (nudged slightly up so bottom-right HUD fits cleanly above gold frame)
         const KE_NAMES: [&str; 8] = ["初刻", "一刻", "二刻", "三刻", "四刻", "五刻", "六刻", "七刻"];
         let pill_cx = ox + 56.0;
         unsafe {
-            ffi::DrawRectangleRounded(ffi::Rectangle { x: pill_cx - 44.0, y: 404.0, width: 88.0, height: 24.0 }, 0.15, 2, gold_fill);
+            ffi::DrawRectangleRounded(ffi::Rectangle { x: pill_cx - 44.0, y: 396.0, width: 88.0, height: 22.0 }, 0.15, 2, gold_fill);
         }
-        draw_text_center(a.font_zh_sm, &format!("{}時{}", BRANCHES[shichen_idx], KE_NAMES[ke_idx]), pill_cx, 408.0, 16.5, 1.0, red_ink);
-        draw_text_center(a.font_zh_sm, "明堂吉時", pill_cx, 432.0, 14.0, 1.2, gold_dim);
+        draw_text_center(a.font_zh_sm, &format!("{}時{}", BRANCHES[shichen_idx], KE_NAMES[ke_idx]), pill_cx, 399.5, 16.0, 1.0, red_ink);
+        draw_text_center(a.font_zh_sm, "明堂吉時", pill_cx, 421.0, 13.5, 1.2, gold_dim);
+
+        // Bottom-right element-style fading button HUD cleanly inside gold frame
+        let ha = app.hud_hint_alpha * ink;
+        if ha > 0.02 {
+            let cy_h = 447.0;
+            let mut rx = 610.0;
+            rx = draw_hud_item_face(a, rx, cy_h, "B", "返回", ha, app.hud_b_down, false);
+            let _ = draw_hud_item_shoulder(a, rx, cy_h, "R1", "收回", ha, app.hud_r1_down, false);
+        }
     }
 
     unsafe { ffi::EndScissorMode(); }
@@ -1308,6 +1338,16 @@ fn draw_hub(app: &App, a: &Assets) {
         let ty = 414.0 + (1.0 - app.hub_shell_halo) * 4.0;
         draw_text_center(a.font_zh, "六爻 · 聖杯", 480.0, ty + 1.5, 19.0, 2.5, col_a(5, 16, 20, 0.9 * app.hub_shell_halo));
         draw_text_center(a.font_zh, "六爻 · 聖杯", 480.0, ty, 19.0, 2.5, col_a(246, 231, 196, app.hub_shell_halo));
+    }
+
+    // Bottom-right element-style fading R36S button HUD
+    let ha = app.hud_hint_alpha;
+    if ha > 0.02 {
+        let cy_h = 458.0;
+        let mut rx = 620.0;
+        rx = draw_hud_item_face(a, rx, cy_h, "B", "返回", ha, app.hud_b_down, false);
+        rx = draw_hud_item_face(a, rx, cy_h, "A", "進入", ha, app.hud_a_down, false);
+        let _ = draw_hud_item_dpad(a, rx, cy_h, "選法器", ha, app.hud_dpad_dir, false);
     }
 }
 
@@ -1987,6 +2027,32 @@ fn draw_hud_item_hold(
     cx - 21.0
 }
 
+fn draw_hud_item_shoulder(
+    a: &Assets,
+    right_x: f32,
+    cy: f32,
+    key: &str,
+    label: &str,
+    alpha: f32,
+    active: bool,
+    light_bg: bool,
+) -> f32 {
+    let (lw, _) = measure_text(a.font_zh_sm, label, 13.5, 0.4);
+    let lx = right_x - lw;
+    let cx = lx - 16.0;
+    unsafe {
+        ffi::DrawRectangleRounded(
+            ffi::Rectangle { x: cx - 11.5, y: cy - 7.5, width: 23.0, height: 15.0 },
+            0.45,
+            4,
+            hud_flat_grey(alpha, active, light_bg),
+        );
+    }
+    draw_text_center(a.font_zh_sm, key, cx, cy - 6.2, 11.5, 0.0, col_a(255, 255, 255, alpha * 0.98));
+    draw_text(a.font_zh_sm, label, lx, cy - 7.0, 13.5, 0.4, hud_label_col(alpha, light_bg));
+    cx - 21.0
+}
+
 fn draw_hud_item_shoulder_pair(
     a: &Assets,
     right_x: f32,
@@ -2403,11 +2469,32 @@ fn draw_tarot(app: &App, a: &Assets) {
             let c = &LUNA_DECK[drawn.card_idx];
             let orient = if drawn.reversed { "逆位" } else { "正位" };
             let head = format!("{} · {}（{} · {}）", spread.1[i], c.name, orient, c.kw);
-            draw_text(a.font_zh, &head, 68.0, cy, 17.5, 0.8, col_a(120, 44, 24, da));
+            draw_text(a.font_zh_sm, &head, 68.0, cy, 17.5, 0.8, col_a(120, 44, 24, da));
             cy += 24.0;
             let body = if drawn.reversed { c.rev } else { c.up };
-            cy = draw_text_wrapped(a.font_zh, body, 68.0, cy, 504.0, 15.5, 0.4, 22.0, col_a(28, 22, 16, da));
+            cy = draw_text_wrapped(a.font_zh_sm, body, 68.0, cy, 504.0, 15.5, 0.4, 22.0, col_a(28, 22, 16, da));
             cy += 14.0;
+        }
+    }
+
+    // Bottom-right element-style fading R36S actionable button HUD
+    let ha = app.hud_hint_alpha;
+    if ha > 0.02 {
+        let cy_h = 458.0;
+        let mut rx = 620.0;
+        if app.tarot_diary_open {
+            rx = draw_hud_item_face(a, rx, cy_h, "B", "返回", ha, app.hud_b_down, false);
+            let _ = draw_hud_item_face(a, rx, cy_h, "A", "收回", ha, app.hud_a_down, false);
+        } else {
+            rx = draw_hud_item_face(a, rx, cy_h, "B", "返回", ha, app.hud_b_down, false);
+            rx = draw_hud_item_face(a, rx, cy_h, "Y", "洗牌", ha, app.hud_y_down, false);
+            rx = draw_hud_item_face(a, rx, cy_h, "X", "牌陣", ha, app.hud_x_down, false);
+            if app.tarot_drawn.len() < 3 {
+                rx = draw_hud_item_face(a, rx, cy_h, "A", "抽牌", ha, app.hud_a_down, false);
+                let _ = draw_hud_item_dpad(a, rx, cy_h, "選牌", ha, app.hud_dpad_dir, false);
+            } else {
+                let _ = draw_hud_item_face(a, rx, cy_h, "A", "典籍", ha, app.hud_a_down, false);
+            }
         }
     }
 }
